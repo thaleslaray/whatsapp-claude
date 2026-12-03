@@ -42,7 +42,7 @@ O Claude lê as **conversas individuais** do WhatsApp do dono (menos as da lista
 ## Arquitetura
 
 - **TypeScript, Node 22+ e ESM**, o mesmo esqueleto do `instagram-claude/mcp`: `@modelcontextprotocol/server` 2.4.0, `@modelcontextprotocol/ext-apps` 2.0.4, zod, esbuild, testes com `node --test`.
-- **Baileys `@whiskeysockets/baileys` 7.0.0-rc14, versão exata** (a mesma do Nod e a tag `latest` do npm em 12/11/2026). Roda dentro do processo do MCP: **sem ponte e sem porta TCP**.
+- **Baileys `@whiskeysockets/baileys` 7.0.1, versão exata** (tag `latest` do npm em 03/12/2026; até a 0.19.0 era a 7.0.0-rc14, a mesma do Nod e a `latest` em 12/11/2026). Roda dentro do processo do MCP: **sem ponte e sem porta TCP**.
 - **Um único dono da conexão.** Dois sockets com as mesmas credenciais derrubam um ao outro (`connectionReplaced`). Regras:
   - o processo que conseguir o lock (`~/Library/Application Support/whatsapp-claude/conexao.lock`, com o PID, e lock velho de PID morto pode ser tomado) abre o socket;
   - os outros processos ficam em **modo leitor**: leem o banco e recusam envio com a frase "outra sessão do Claude está com a conexão; responda por ela". O leitor tenta pegar o lock de novo a cada 30 s (o dono pode ter fechado).
@@ -735,3 +735,10 @@ Revisão independente, sem achado crítico ou alto. Testes em `mcp/test/v0160-*.
 **INSTALL sem versão presa (18/11/2026, a pedido do dono).** `INSTALL.md` deixou de citar a versão: os três downloads (`whatsapp-pessoal.mcpb`, o `.sha256` e `rotinas-whatsapp.skill`) vêm de `releases/latest/download/`, e os links para o README apontam para a `main`. Não precisa mais mexer no guia a cada versão; em troca, o guia instala o que estiver publicado como última release, não uma versão fixa.
 
 **Não provado:** a leitura com número inteiro foi conferida com dados reais pelo `scripts/chamar.mjs` (cópia leitora) em uma conversa; os cartões da versão instalada com número inteiro só depois de instalar.
+
+## 0.20.0: Baileys 7.0.1
+
+- Baileys 7.0.1 (corrige queda da conexão a cada ~50 min por `<status>` sem ack e atualiza a versão do WhatsApp Web). Versão exata no `package.json`. Nenhuma mudança de código em `src/`: as APIs usadas continuaram as mesmas.
+- Os comentários do código que citam linhas da "Baileys rc14" continuam valendo na 7.0.1: `lib/Socket/chats.js`, `lib/Socket/socket.js`, `lib/Utils/messages.js` e `lib/Utils/chat-utils.js` são idênticos nas duas versões, e em `lib/Utils/messages-media.js` só mudou o trecho do host de download (linhas 405-414), não as linhas citadas (16-26 e 116). Conferido em 03/12/2026 com `cmp`/`diff` dos dois pacotes.
+
+**Não provado:** que a queda de ~50 min sumiu (só com a 0.20.0 instalada e ligada por mais de 1 h), nem pareamento e envio reais com a 0.20.0. Testado: typecheck, 668 testes e autoteste do pacote.
