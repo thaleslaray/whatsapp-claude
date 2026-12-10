@@ -2,6 +2,10 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.30.3 (10/12/2026)
+
+- Teste da caixa-preta passa também no Linux (a release automática roda testes no GitHub). A extensão não mudou.
+
 ## 0.30.2 (10/12/2026)
 - **Documentação no padrão dos repositórios:** README novo (selos, diagrama do fluxo, exemplos de pedido, quem faz o quê, como é testado, limites conhecidos), a referência completa em `docs/recursos.md`, CONTRIBUTING.md e modelos de issue e de pull request. A extensão não muda.
 

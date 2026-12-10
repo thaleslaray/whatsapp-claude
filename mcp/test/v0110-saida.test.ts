@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, it } from "node:test";
+import { pastasPadrao } from "../src/config.ts";
 import { ARQUIVO_DA_CAIXA_PRETA, CaixaPreta, nomesNaPilha } from "../src/caixa-preta.ts";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -104,7 +105,7 @@ describe("0.11.0: o servidor de verdade (stdio)", () => {
     Object.assign(env, { HOME: base, WA_TESTE_CHAVE: randomBytes(32).toString("hex") });
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(join(RAIZ, "test", "setup.ts")).href, join(RAIZ, "src", "stdio.ts")], { env, encoding: "utf8", timeout: 20_000 });
     assert.equal(r.status, 1, r.stderr);
-    const logs = process.platform === "darwin" ? join(base, "Library", "Logs", "whatsapp-claude") : join(base, "logs");
+    const logs = pastasPadrao(process.platform, {}, base).logs;
     const saiu = eventos(logs, "saiu");
     assert.equal(saiu.length, 1, `${JSON.stringify(linhasDe(logs))}\n${r.stderr}`);
     assert.deepEqual([saiu[0]!.codigo, saiu[0]!.motivo, saiu[0]!.normal], [1, "process.exit chamado direto", false]);
