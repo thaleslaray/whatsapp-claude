@@ -12,6 +12,11 @@
 // um `me` falso, fecha com 515 para reiniciar). O socket seguinte, com o arquivo lá, abre a "conexão", entrega UMA
 // mensagem falsa de um número falso e aceita enviar, devolvendo só o id (nada sai: não há rede).
 //
+// 0.27.0, ticket 05: com o arquivo `autoteste-agenda` na pasta de dados de TESTE, a agenda "pedida de novo"
+// (wa_atualizar_contatos) volta em ~1,5 s com o contato falso, sem rede: serve para o autoteste provar o caminho da
+// tarefa (criada, consultada pela leitora e pronta). Sem o arquivo, o socket não tem a ressincronização (como antes), e
+// a agenda automática depois do pareamento não roda nem gasta o freio.
+//
 // 0.7.0, parte 3: se o autoteste deixou `autoteste-audio.json` na pasta de dados de TESTE, a "conexão" entrega também
 // essa mensagem de áudio (do mesmo contato falso). A mídia dela é servida por `midiaDoAutoteste`, que lê a subpasta
 // `autoteste-midia/` da mesma pasta de teste no lugar do servidor de mídia do WhatsApp: nada sai para a rede.
@@ -30,6 +35,7 @@ export const CONTATO_DO_AUTOTESTE = "5511900000001@s.whatsapp.net";
 export const ARQUIVO_QR_LIDO = "autoteste-qr-lido";
 export const ARQUIVO_DO_AUDIO = "autoteste-audio.json";
 export const PASTA_DA_MIDIA = "autoteste-midia";
+export const ARQUIVO_DA_AGENDA = "autoteste-agenda";
 
 class SocketDeAutoteste {
   readonly #emissor = new EventEmitter();
@@ -38,10 +44,12 @@ class SocketDeAutoteste {
   #user: { id: string; name: string } | undefined;
 
   readonly #audio: string;
+  readonly #agenda: string;
 
-  constructor(marca: string, audio: string) {
+  constructor(marca: string, audio: string, agenda: string) {
     this.#marca = marca;
     this.#audio = audio;
+    this.#agenda = agenda;
     const lido = existsSync(marca);
     setImmediate(() => {
       this.#emissor.emit("connection.update", { connection: "connecting" });
@@ -118,6 +126,15 @@ class SocketDeAutoteste {
     if (!this.#user) throw new Error("Socket do autoteste: sem conexão, nada é pedido.");
     return "AUTOTESTE-PEDIDO-DE-HISTORICO";
   }
+  /** 0.27.0, ticket 05: sem rede, o "celular" manda a agenda (só o contato falso) uns 1,5 s depois do pedido. */
+  get resyncAppState(): (() => Promise<void>) | undefined {
+    if (!existsSync(this.#agenda)) return undefined;
+    return async () => {
+      if (!this.#user) throw new Error("Socket do autoteste: sem conexão, nada é pedido.");
+      await new Promise((pronto) => setTimeout(pronto, 1_500));
+      this.#emissor.emit("contacts.upsert", [{ id: CONTATO_DO_AUTOTESTE, name: "Contato do autoteste" }]);
+    };
+  }
   /** 0.7.0, parte 2: sem rede, o celular "não reenvia" mídia vencida. */
   async updateMediaMessage(): Promise<never> {
     throw new Error("Socket do autoteste: não há celular para reenviar mídia.");
@@ -145,7 +162,7 @@ class SocketDeAutoteste {
 export const socketDeAutoteste =
   (dirDados: string): CriarSocket =>
   () =>
-    new SocketDeAutoteste(join(dirDados, ARQUIVO_QR_LIDO), join(dirDados, ARQUIVO_DO_AUDIO)) as unknown as SocketWa;
+    new SocketDeAutoteste(join(dirDados, ARQUIVO_QR_LIDO), join(dirDados, ARQUIVO_DO_AUDIO), join(dirDados, ARQUIVO_DA_AGENDA)) as unknown as SocketWa;
 
 /** O "servidor de mídia" do autoteste: o arquivo cifrado vem da pasta de teste, pelo nome do caminho pedido. Sem rede. */
 export const midiaDoAutoteste =

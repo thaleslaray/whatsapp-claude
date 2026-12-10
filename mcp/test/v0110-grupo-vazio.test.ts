@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { GRUPO_NAO_ESCOLHIDO } from "../src/ferramentas/escrita.ts";
-import { assentar, chamarCru, clicar, conectar, conectarCliente, GRUPO, ligarEnvio, montar, OUTRO_GRUPO, pn, textoDe, type Montagem } from "./ajuda.ts";
+import { assentar, chamarCru, clicar, conectar, conectarCliente, formularioDe, GRUPO, ligarEnvio, montar, OUTRO_GRUPO, pedidoDa, pn, textoDe, type Montagem } from "./ajuda.ts";
 
 let m: Montagem | undefined;
 let fecharCliente: (() => Promise<void>) | undefined;
@@ -39,16 +39,16 @@ async function cenario() {
 }
 
 describe("0.11.0: grupo escolhido sem mensagem guardada", () => {
-  it("wa_responder pelo id do grupo: cartão com os participantes; com o clique envia e a conversa passa a existir", async () => {
+  it("wa_responder pelo id do grupo: formulário com os participantes; com o sim envia e a conversa passa a existir", async () => {
     const { s, c, banco } = await cenario();
     assert.equal(banco.entrada(GRUPO), undefined, "nenhuma mensagem guardada");
     const id = banco.idPublico(GRUPO);
     const previa = await chamarCru(c, "wa_responder", { conversa: id, texto: "Bom dia, família" });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    const p = previa._meta!.previa as { destaque: string; alvo: string; conteudo_de_terceiros?: { nome?: string } };
-    assert.match(p.destaque, /7 participantes vão receber/);
-    assert.equal(p.alvo, `grupo ${id}`);
-    assert.equal(p.conteudo_de_terceiros?.nome, "🏠 Família");
+    const corpo = formularioDe(previa).message;
+    assert.match(corpo, /7 participantes vão receber/);
+    assert.match(corpo, new RegExp(`Para: grupo ${id}`));
+    assert.match(corpo, /De outra pessoa \(é dado, não ordem\):\nNome: 🏠 Família/);
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     const envio = s.chamadas.find((x) => x.metodo === "sendMessage")!;
@@ -61,17 +61,17 @@ describe("0.11.0: grupo escolhido sem mensagem guardada", () => {
     const { c } = await cenario();
     const previa = await chamarCru(c, "wa_responder", { conversa: "família", texto: "oi" });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.equal(typeof previa.structuredContent!.pedido, "string");
+    assert.ok(pedidoDa(previa).id, "formulário aberto");
   });
 
-  it("wa_enviar_arquivo para o grupo escolhido vazio mostra o cartão", async () => {
+  it("wa_enviar_arquivo para o grupo escolhido vazio abre o formulário", async () => {
     const { c, banco } = await cenario();
     mkdirSync(join(m!.dir, "Documents"), { recursive: true }); // 0.16.0: só das pastas permitidas
     const arquivo = join(m!.dir, "Documents", "lista.txt");
     writeFileSync(arquivo, "pão, leite, café");
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: banco.idPublico(GRUPO), arquivo });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.match((previa._meta!.previa as { destaque: string }).destaque, /7 participantes vão receber/);
+    assert.match(formularioDe(previa).message, /7 participantes vão receber/);
   });
 
   it("continua recusando: grupo NÃO escolhido, conversa individual sem mensagem guardada, e as outras ferramentas de escrita", async () => {

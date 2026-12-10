@@ -5,7 +5,7 @@
 //   - lê as conversas do dono (o Nod só fala na "Mensagem para mim"): histórico recente aceito, com as listas do dono;
 //   - sem corte por `linkedAt` (Nod 270-276), porque aqui o passado recente é o que se quer ler;
 //   - sem sessão pareada não conecta; o pareamento (QR) só acontece quando pedido (`parear: true`, wa_parear);
-//   - responde (wa_responder) só depois do clique no cartão: "digitando" por 1 a 3 s, depois "pausado" (nunca
+//   - responde (wa_responder) só depois do sim do dono no formulário: "digitando" por 1 a 3 s, depois "pausado" (nunca
 //     "disponível"), com id próprio guardado ANTES em `sentIds` (Nod whatsapp.ts:489-492) e conferido na volta.
 //
 // NUNCA marca como lida: não chama `readMessages`, não manda recibo de leitura e não fica "online"
@@ -26,10 +26,12 @@ import makeWASocket, {
   type WASocket,
   type WAMessage,
 } from "@whiskeysockets/baileys";
-import { PRIORIDADE, type Banco, type CacheDeGrupos, type ContatoParaAplicar, type MensagemGuardada, type ResultadoDoNome } from "./banco.ts";
+import { PRIORIDADE, type Banco, type CacheDeGrupos, type ContatoParaAplicar, type MensagemGuardada, type ResultadoDoNome, type TipoMensagem } from "./banco.ts";
 import { criarLoggerDaBiblioteca, type AvisoDaBiblioteca, type NivelDoAviso } from "./avisos-da-biblioteca.ts";
-import { alteracaoDaMensagem, autorDaMensagem, converterMensagem, dataDaMensagem } from "./conversao.ts";
-import { ehGrupo, ehIndividual, ehLid, ehSempreIgnorado, formatarNumero, normalizar, numeroDe } from "./jid.ts";
+import { alteracaoDaMensagem, autorDaMensagem, converterMensagem, dataDaMensagem, mencoesDaMensagem, reacaoDaMensagem, votoDaMensagem } from "./conversao.ts";
+import { abrirVoto, situacaoDaLigacao, type AlertaDaConta, type EventoGuardado, type ReacaoGuardada, type SituacaoDaLigacao } from "./eventos.ts";
+import { createHash, randomBytes } from "node:crypto";
+import { e164, ehGrupo, ehIndividual, ehLid, ehSempreIgnorado, formatarNumero, normalizar, numeroDe } from "./jid.ts";
 import type { MarcaDoRascunho } from "./jeito.ts";
 import { log } from "./log.ts";
 import { baixarCifrado, decifrarMidia, enderecoParaBaixar, ErroDeMidia, ESPERA_DO_REENVIO_MS, FIGURINHA_LADO, MAXIMO_DE_MIDIA_BYTES, tipoDaBaileys, type TipoDeEnvio } from "./midia.ts";
@@ -78,7 +80,7 @@ export type SocketWa = Pick<
   WASocket,
   "ev" | "sendMessage" | "sendPresenceUpdate" | "logout" | "end" | "user" | "signalRepository" | "groupFetchAllParticipating" | "onWhatsApp" | "fetchMessageHistory" | "updateMediaMessage"
 > &
-  Partial<Pick<WASocket, "ws" | "sendPeerDataOperationMessage" | "resyncAppState" | "authState">> & { readMessages?: unknown };
+  Partial<Pick<WASocket, "ws" | "sendPeerDataOperationMessage" | "resyncAppState" | "authState" | "requestPairingCode" | "fetchAccountReachoutTimelock">> & { readMessages?: unknown };
 
 export type CriarSocket = (config: UserFacingSocketConfig) => SocketWa;
 
@@ -101,6 +103,7 @@ export type Situacao =
   | "nao_pareado" // não há sessão: não conecta
   | "conectando"
   | "aguardando_qr"
+  | "aguardando_codigo" // 0.21.0: pareamento por código: o código de 8 caracteres está no estado
   | "conectado"
   | "reconectando"
   | "parado" // código grave: não reconecta
@@ -118,6 +121,8 @@ export interface EstadoDaConexao {
   numero?: string;
   nome?: string;
   qr?: string;
+  /** 0.21.0: o código de pareamento (8 caracteres) para digitar no celular. Só no pareamento por código. */
+  codigo_de_pareamento?: string;
   expira_em?: string;
   /** Por que parou (frase em português). */
   motivo?: string;
@@ -145,6 +150,8 @@ export interface OpcoesTransporte {
   temporizador?: Temporizador;
   /** Quanto tempo fica "digitando…" antes de enviar (padrão: sorteio de 1 a 3 s). Os testes encurtam. */
   esperaDigitandoMs?: () => number;
+  /** Quanto esperar a Baileys dizer o número de um LID (padrão 3 s). */
+  esperaDoMapaDeLidMs?: number;
   /** 0.7.0, parte 2: o `fetch` do download de mídia (padrão: o do Node). Os testes injetam um servidor falso. */
   buscarMidia?: typeof fetch;
   /** 0.7.4: a caixa-preta do processo (conexão, histórico recebido e avisos da biblioteca, sem conteúdo). */
@@ -153,7 +160,57 @@ export interface OpcoesTransporte {
   aoAbrirConexao?: (aposPareamento: boolean) => void;
   /** 0.15.1: o histórico inicial terminou de chegar (`messaging-history.status` do RECENT, completo ou parado). */
   aoTerminarHistoricoInicial?: () => void;
+  /**
+   * 0.21.0: o WhatsApp deu sinal de restrição (código de desconexão, aviso de limite, trava de contato) ou de versão
+   * velha. Quem recebe grava o alerta, trava o envio (se `travar`) e anota no registro de ações, sem conteúdo.
+   */
+  aoAlertar?: (alerta: Omit<AlertaDaConta, "envio_travado">, travar: boolean) => void;
+  /**
+   * 0.22.0: cada mensagem ao vivo (`messages.upsert`) que é conversa de verdade, DEPOIS de gravada, vista por quem decide
+   * se o robô responde. Só leva o texto quando é do dono, na conversa dele com ele mesmo, e não é eco nosso. 0.23.0: também leva
+   * o texto de OUTRA pessoa numa conversa individual (o atendente só age se a conversa estiver marcada; grupo nunca leva texto).
+   */
+  aoReceberMensagem?: (m: MensagemObservada) => void;
+  /** 0.23.0, ticket 04: entrou alguém (`add`) num grupo escolhido (a sala pausa até o dono confirmar). */
+  aoEntrarNoGrupo?: (grupo: string, quantos: number) => void;
 }
+
+/** 0.22.0: o que o robô sabe de uma mensagem ao vivo (nunca o conteúdo de terceiros). */
+export interface MensagemObservada {
+  id: string;
+  /** Milissegundos desde 1970. */
+  ts: number;
+  /** O jid da conversa como chegou (número ou LID), para reagir. */
+  jid: string;
+  /** A conversa guardada (número, quando o LID é conhecido). */
+  chave?: string;
+  de_mim: boolean;
+  grupo: boolean;
+  /** A conversa é a do dono com ele mesmo (por número ou por LID). */
+  na_conversa_comigo: boolean;
+  /** O id é de uma mensagem que nós enviamos (o eco). */
+  eco: boolean;
+  /** Só do dono, na conversa dele com ele mesmo, sem ser eco; ou (0.23.0) de outra pessoa numa conversa individual. Ausente em mídia e em grupo. */
+  texto?: string;
+  /** 0.23.0, ticket 03: o tipo da mensagem de OUTRA pessoa numa conversa individual (texto, áudio, foto...). Só o tipo, nunca o conteúdo da mídia. */
+  tipo?: TipoMensagem;
+  /**
+   * 0.23.0, ticket 04: mensagem de GRUPO escolhido (a sala de pedidos decide se o grupo é uma sala). Leva o texto (só de texto), o
+   * tipo, os dígitos do número de quem escreveu (se conhecido) e se a mensagem menciona o número do dono. Nunca o conteúdo de mídia.
+   */
+  remetente?: string;
+  menciona_dono?: boolean;
+  /** A mensagem cita outra (não junta com as vizinhas num turno só). */
+  citacao?: boolean;
+  /** 0.23.0: o id da mensagem citada (o dono responde a um rascunho citando a mensagem que o mostrou). */
+  citacao_id?: string;
+}
+
+/** Revisão P8: a consulta do número de um LID à Baileys, no laço serial de recebimento, espera no máximo isto. */
+export const ESPERA_DO_MAPA_DE_LID_MS = 3_000;
+
+/** 0.21.0: os recibos esperam tanto antes de ir ao disco (um grupo grande manda centenas por mensagem). */
+export const ESPERA_DOS_RECIBOS_MS = 2_000;
 
 /** Um arquivo para enviar (wa_enviar_arquivo), já lido e conferido por quem chama. */
 export interface ArquivoParaEnviar {
@@ -162,7 +219,7 @@ export interface ArquivoParaEnviar {
   conteudo: Buffer;
   nome: string;
   legenda?: string;
-  /** Foto: a miniatura já gerada (miniatura.ts, depois do clique). Sem ela, a foto sai sem miniatura. */
+  /** Foto: a miniatura já gerada (miniatura.ts, depois do sim). Sem ela, a foto sai sem miniatura. */
   miniatura?: { jpegThumbnail: string; width: number; height: number };
   /** 0.12.0: a legenda veio de um rascunho da IA: a mensagem guardada leva a marca (ver MensagemGuardada.rascunho_da_ia). */
   rascunho?: MarcaDoRascunho;
@@ -170,9 +227,13 @@ export interface ArquivoParaEnviar {
   animada?: boolean;
 }
 
-/** 0.12.0: o texto veio de um rascunho da IA (cartão): a mensagem guardada leva a marca. */
+/** 0.12.0: o texto veio de um rascunho da IA (confirmado no formulário): a mensagem guardada leva a marca. */
 export interface OpcoesDaResposta {
   rascunho?: MarcaDoRascunho;
+  /** 0.22.0: sem "digitando…" (a resposta do robô na conversa do dono com ele mesmo). */
+  semDigitando?: boolean;
+  /** 0.23.0: quanto fica "digitando…" antes de enviar (o atendente usa uma espera proporcional ao texto). Padrão: o sorteio de 1 a 3 s. */
+  esperaDigitandoMs?: number;
 }
 
 /** A mensagem citada numa resposta: id e texto guardados no banco. Em grupo, de outra pessoa: quem escreveu (jid). */
@@ -326,27 +387,34 @@ export interface ResultadoDoHistorico {
 
 export interface Transporte {
   estado(): EstadoDaConexao;
-  /** Liga. Sem sessão pareada e sem `parear`, não conecta (fica `nao_pareado`). */
-  iniciar(opcoes?: { parear?: boolean }): Promise<void>;
+  /**
+   * Liga. Sem sessão pareada e sem `parear`, não conecta (fica `nao_pareado`). 0.21.0: com `numero` (só dígitos, com o
+   * país), o pareamento é por código: quando o WhatsApp pede o QR, pede o código para esse número.
+   */
+  iniciar(opcoes?: { parear?: boolean; numero?: string }): Promise<void>;
   /** LID de um número, se a Baileys souber (para a lista "nunca ler" pegar as duas formas). */
   lidDoNumero(jid: string): Promise<string | undefined>;
   /** Guarda o ID de uma mensagem que vamos enviar, ANTES de enviar (Nod whatsapp.ts:489-492). */
   registrarEnviado(id: string): Promise<void>;
+  /** 0.22.0: o id é de uma mensagem que nós enviamos (guardados os últimos 2.000, cifrados)? */
+  jaEnviei(id: string): boolean;
   /** Busca os metadados dos grupos no WhatsApp e guarda no cache (1 h). Só conectado. */
   buscarGrupos(): Promise<CacheDeGrupos>;
   /**
-   * Envia a resposta (só depois do clique, quem chama garante). "Digitando" por 1 a 3 s e "pausado", nunca
+   * Envia a resposta (só depois do sim, quem chama garante). "Digitando" por 1 a 3 s e "pausado", nunca
    * "disponível"; id próprio em `sentIds` antes de enviar; confere o id devolvido; grava como mensagem minha.
    * Conversa individual ou grupo (desde a 0.7.0; quem chama confere que o grupo está escolhido).
    */
   responder(jid: string, texto: string, citar?: Citacao, opcoes?: OpcoesDaResposta): Promise<{ id: string; ts: number }>;
   /** O jid com que o número existe no WhatsApp (pode vir corrigido), ou undefined se não tem WhatsApp. Só conectado. */
   noWhatsApp(jid: string): Promise<string | undefined>;
-  /** Reage a uma mensagem (emoji vazio tira a reação). Ação reversível, sem cartão. */
+  /** 0.21.0: cria uma enquete (só depois do sim, quem chama garante) e grava como mensagem minha, com o segredo dos votos. */
+  enquete(jid: string, pergunta: string, opcoes: readonly string[], multipla: boolean): Promise<{ id: string; ts: number }>;
+  /** Reage a uma mensagem (emoji vazio tira a reação). Ação reversível, sem formulário. */
   reagir(jid: string, chave: ChaveDeMensagem, emoji: string): Promise<void>;
-  /** Edita uma mensagem de texto minha (só depois do clique) e atualiza o banco. */
+  /** Edita uma mensagem de texto minha (só depois do sim) e atualiza o banco. */
   editar(jid: string, id: string, texto: string): Promise<void>;
-  /** Apaga para todos uma mensagem minha (só depois do clique) e tira do banco. */
+  /** Apaga para todos uma mensagem minha (só depois do sim) e tira do banco. */
   apagar(jid: string, id: string): Promise<void>;
   /**
    * Pede ao celular até `quantidade` mensagens anteriores a `ancora` (a mais antiga guardada) e espera a resposta
@@ -364,7 +432,7 @@ export interface Transporte {
    * servidor (404/410): pede UMA vez ao celular para reenviar (`updateMediaMessage`) e tenta de novo.
    */
   baixarMidia(jid: string, mensagem: MensagemGuardada): Promise<Buffer>;
-  /** Envia um arquivo (só depois do clique, quem chama garante): "digitando" (ou "gravando", na voz) e "pausado", id próprio antes, grava como mensagem minha. */
+  /** Envia um arquivo (só depois do sim, quem chama garante): "digitando" (ou "gravando", na voz) e "pausado", id próprio antes, grava como mensagem minha. */
   enviarArquivo(jid: string, arquivo: ArquivoParaEnviar): Promise<{ id: string; ts: number }>;
   /** 0.7.4: os avisos da biblioteca guardados na memória (anel de 40, texto saneado). */
   avisosDaBiblioteca(): AvisoDaBiblioteca[];
@@ -407,11 +475,93 @@ export interface ResultadoDosContatos {
 
 export const PAREAR_DE_NOVO = "Para usar de novo, use wa_desconectar e depois wa_parear.";
 
+/** 0.21.0: códigos de desconexão que dizem algo da conta (sem constante na Baileys 7.0.1). */
+export const CODIGO_VERSAO_VELHA = 405;
+export const CODIGO_RESTRICAO = 463;
+
+/**
+ * 0.30.1: a conversa de um registro `message-secret` da Baileys 7.2.0. O id é `<conversa>_<autor>_<id da mensagem>`, cada
+ * parte com `_` e outros caracteres escapados como `%xx` (lib/Utils/message-secret-store.js, getMessageSecretKeyId).
+ */
+export function conversaDoSegredo(id: string): string | undefined {
+  const partes = id.split("_");
+  if (partes.length !== 3 || !partes[0]) return undefined;
+  try {
+    const conversa = decodeURIComponent(partes[0]);
+    return conversa.includes("@") ? conversa : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 0.30.1, ticket 02: o que o último `<stream:error>` trouxe (só o código e o tipo do conflito, sem conteúdo). */
+export interface ErroDoFluxo {
+  codigo?: string;
+  conflito?: string;
+}
+
+/** Lê o código e o tipo do `<conflict>` de um nó `<stream:error>` (ou de um filho dele). */
+export function erroDoFluxo(no: unknown): ErroDoFluxo {
+  const n = no as { tag?: unknown; attrs?: Record<string, unknown>; content?: unknown } | null | undefined;
+  const filhos = Array.isArray(n?.content) ? (n.content as Array<{ tag?: unknown; attrs?: Record<string, unknown> }>) : [];
+  const conflito = n?.tag === "conflict" ? n : filhos.find((f) => f?.tag === "conflict");
+  const codigo = n?.attrs?.code;
+  return {
+    ...(typeof codigo === "string" ? { codigo } : {}),
+    ...(conflito ? { conflito: typeof conflito.attrs?.type === "string" ? conflito.attrs.type : "" } : {}),
+  };
+}
+
+/**
+ * 0.30.1, ticket 02 (decisão do dono, 10/12: "saída da conta só pelo celular"). A Baileys 7.2.0 manda como 401 (loggedOut)
+ * dois erros do meio da conexão que a 7.0.2 mandava como 440 e 516: o `<conflict>` que não é troca de aparelho nem
+ * aparelho removido, e o `code="516"`. Nesses dois, a extensão para sem apagar. Devolve qual dos dois, ou undefined
+ * (401 do celular, `<conflict type="device_removed">`, ou do nó `failure`: apaga tudo, como antes). `fluxo` é o nó
+ * visto no `frame` (antes da Baileys tratá-lo); sem ele, vale o `data` do erro.
+ */
+export function saidaSemApagar(codigo: number | undefined, erro: unknown, fluxo: ErroDoFluxo | undefined): "conflito" | "codigo_516" | undefined {
+  if (codigo !== DisconnectReason.loggedOut) return undefined;
+  const e = erro as { message?: unknown; data?: unknown } | null | undefined;
+  const doErro = typeof e?.message === "string" && e.message.startsWith("Stream Errored") ? erroDoFluxo(e.data) : undefined;
+  const visto = fluxo ?? doErro;
+  if (!visto) return undefined;
+  if (visto.conflito !== undefined) return visto.conflito === "device_removed" || visto.conflito === "replaced" ? undefined : "conflito";
+  return visto.codigo === "516" ? "codigo_516" : undefined;
+}
+
+const MOTIVO_SEM_APAGAR: Record<"conflito" | "codigo_516", string> = {
+  conflito:
+    "O WhatsApp encerrou a conexão com um conflito (não foi outro aparelho nem o celular). Parei sem apagar nada: a sessão e as mensagens guardadas continuam. Feche e abra o Claude Desktop para tentar de novo; se o celular mostrar que o aparelho saiu, pareie de novo.",
+  codigo_516:
+    "O WhatsApp encerrou a conexão com o código 516. Parei sem apagar nada: a sessão e as mensagens guardadas continuam. Feche e abra o Claude Desktop para tentar de novo; se o celular mostrar que o aparelho saiu, pareie de novo.",
+};
+
+/** 0.30.1: status (de contato, de grupo ou de canal) marcado pela Baileys 7.2.0 na mensagem decifrada. */
+export function ehStatus(m: unknown): boolean {
+  const x = m as { isGroupStatus?: unknown; statusKind?: unknown } | null | undefined;
+  return x?.isGroupStatus === true || (typeof x?.statusKind === "string" && x.statusKind !== "");
+}
+
+/**
+ * 0.21.0: o alerta que um código de desconexão traz, ou undefined. 403 (forbidden) e 463 = restrição; 405 = versão velha;
+ * 401 vindo de um nó `failure` (o erro traz `reason` nos dados) = o WhatsApp encerrou a sessão (pode ser restrição; o
+ * 401 comum, de tirar o aparelho pelo celular, chega sem esse dado e não vira alerta). 440 (outra conexão) não é alerta.
+ */
+export function alertaDoCodigo(codigo: number | undefined, dados: unknown): AlertaDaConta["tipo"] | undefined {
+  if (codigo === DisconnectReason.forbidden || codigo === CODIGO_RESTRICAO) return "restricao";
+  if (codigo === CODIGO_VERSAO_VELHA) return "versao_velha";
+  if (codigo === DisconnectReason.loggedOut && typeof dados === "object" && dados !== null && "reason" in dados) return "sessao_encerrada_pelo_whatsapp";
+  return undefined;
+}
+
 const MOTIVOS: Record<number, string> = {
   [DisconnectReason.connectionReplaced]: "Outra conexão abriu com a mesma sessão (connectionReplaced). Feche o outro Claude e reabra este.",
   [DisconnectReason.badSession]: `O WhatsApp encerrou a conexão com erro de sessão (badSession) ${QUEDAS_500_TOLERADAS + 1} vezes em 10 minutos; parei para não insistir. Feche e abra o Claude Desktop; se continuar, a sessão guardada não vale mais. ${PAREAR_DE_NOVO}`,
   [DisconnectReason.forbidden]: "O WhatsApp recusou a conexão (forbidden). Confira o número no celular antes de tentar de novo.",
   [DisconnectReason.multideviceMismatch]: `O WhatsApp não aceitou este aparelho vinculado (multideviceMismatch). ${PAREAR_DE_NOVO}`,
+  // 0.21.0: o WhatsApp recusa cliente com versão velha com 405 (nó `failure`); 463 aparece em conta restrita.
+  [CODIGO_VERSAO_VELHA]: "O WhatsApp recusou a conexão porque a versão do WhatsApp desta extensão ficou velha (405). Atualize a extensão.",
+  [CODIGO_RESTRICAO]: "O WhatsApp recusou a conexão com sinal de restrição do número (463). O envio foi travado; confira o número no celular.",
 };
 
 /** Um pedido de histórico deste processo (só na memória). O jid e o id ficam aqui e NUNCA vão para o diagnóstico. */
@@ -564,6 +714,8 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
   const variacaoAuto = new Map<string, VariacaoDoHistorico>();
   /** Tira os ouvintes de ack/recibo do `ws` do socket atual (socket trocado ou fechado). */
   let soltarOuvintesDoWs: (() => void) | undefined;
+  /** 0.30.1, ticket 02: o último `<stream:error>` visto no `frame` desta conexão (código e tipo do conflito). */
+  let ultimoErroDoFluxo: ErroDoFluxo | undefined;
   const caixaPreta = opcoes.caixaPreta;
   /** 0.15.1: houve pair-success nesta vida do transporte e a conexão ainda não abriu depois dele. */
   let abrirAposPareamento = false;
@@ -581,6 +733,14 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
   const participantesDosGrupos = new Map<string, Map<string, string>>();
   /** 0.15.0: o pedido da agenda em andamento (manual ou automático): o que chegou desde o pedido, só contagens. */
   let contandoContatos: { recebidos: number; novos: number; atualizados: number } | undefined;
+  /** 0.21.0: pareamento por código: o número (só dígitos) e se o código já foi pedido neste pareamento. */
+  let numeroDoCodigo: string | undefined;
+  let codigoPedido = false;
+  /** 0.21.0: recibos das mensagens do dono esperando a gravação (conversa -> id -> o que chegou). */
+  const recibosPendentes = new Map<string, Map<string, { grupo: boolean; entregue?: number; lida?: number; entregues: number; lidas: number }>>();
+  let temporizadorDosRecibos: unknown;
+  /** 0.21.0: as ligações vistas neste processo (id -> conversa, vídeo, grupo), para os status que vêm depois da oferta. */
+  const ligacoes = new Map<string, { chave: string; video: boolean; em_grupo: boolean; numero?: string }>();
 
   /** 0.7.4: a biblioteca avisa aqui (nada vai para o stdout nem para o stderr): o anel, o pedido de histórico e a caixa-preta. */
   const { logger: loggerDaBiblioteca, anel: anelDeAvisos } = criarLoggerDaBiblioteca((aviso) => {
@@ -706,11 +866,15 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
   async function buscarGrupos(): Promise<CacheDeGrupos> {
     if (!socket || estado.situacao !== "conectado") throw new Error("O WhatsApp não está conectado agora.");
     const todos = await socket.groupFetchAllParticipating();
-    const saida: Record<string, { nome: string; participantes: number }> = {};
+    const saida: Record<string, { nome: string; participantes: number; dono_admin?: boolean }> = {};
     participantesDosGrupos.clear();
+    // 0.26.1: o LID do dono que a Baileys conhece (mapa da sessão), uma consulta por busca: o WhatsApp pode mandar o dono só pelo LID.
+    const lidDaSessao = await lidDoDonoPelaBaileys();
     for (const [jid, g] of Object.entries(todos)) {
       if (!ehGrupo(jid)) continue;
-      saida[jid] = { nome: (g.subject ?? "").slice(0, 100), participantes: g.size ?? g.participants?.length ?? 0 };
+      // 0.26.0, ticket 04: se o dono é admin (vem na mesma busca, sem custo a mais): decide o modo automático do grupo (insight × trabalho).
+      const admin = donoAdminEntre(g.participants, lidDaSessao);
+      saida[jid] = { nome: (g.subject ?? "").slice(0, 100), participantes: g.size ?? g.participants?.length ?? 0, ...(admin !== undefined ? { dono_admin: admin } : {}) };
       const pares = paresDosParticipantes(g.participants);
       if (pares.size > 0) participantesDosGrupos.set(jid, pares);
     }
@@ -724,6 +888,42 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       banco.mapearLids(pares);
     });
     return cache;
+  }
+
+  /** 0.26.1: o LID do dono segundo o mapa da Baileys (sessão), com o mesmo prazo curto do `numeroPelaBaileys`. undefined se ela não sabe. */
+  async function lidDoDonoPelaBaileys(): Promise<string | undefined> {
+    const meuJid = numeroDe(auth?.creds.me?.id ?? socket?.user?.id);
+    if (!meuJid) return undefined;
+    let relogioDoPrazo: unknown;
+    try {
+      const consulta = socket?.signalRepository.lidMapping.getLIDForPN(`${meuJid}@s.whatsapp.net`);
+      const prazo = new Promise<undefined>((resolver) => {
+        relogioDoPrazo = relogio.setTimeout(() => resolver(undefined), opcoes.esperaDoMapaDeLidMs ?? ESPERA_DO_MAPA_DE_LID_MS);
+      });
+      const lid = await Promise.race([consulta, prazo]);
+      return typeof lid === "string" && ehLid(normalizar(lid)) ? normalizar(lid) : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      relogio.clearTimeout(relogioDoPrazo);
+    }
+  }
+
+  /**
+   * 0.26.0, ticket 04: o dono é admin entre estes participantes? Acha o dono pelo número ou pelo LID (id, lid, phoneNumber ou o mapa de
+   * LIDs). Dono fora da lista (ou lista vazia): undefined (não se sabe). 0.26.1: o número é comparado em E.164 (o do dono e o de cada
+   * participante, inclusive o que o mapa LID → número da extensão dá), e o LID do dono vale também pelo mapa da Baileys (`lidDaSessao`).
+   */
+  function donoAdminEntre(participantes: ReadonlyArray<{ id?: string; lid?: string; phoneNumber?: string; jid?: string; admin?: string | null; isAdmin?: boolean; isSuperAdmin?: boolean }> | undefined, lidDaSessao?: string): boolean | undefined {
+    const meus = new Set(jidsDoDono());
+    if (lidDaSessao) meus.add(lidDaSessao);
+    const meuNumero = meuE164();
+    for (const p of participantes ?? []) {
+      const ids = [p.id, p.lid, p.phoneNumber, p.jid].filter((x): x is string => typeof x === "string" && x.includes("@")).map((x) => normalizar(x));
+      const souEu = ids.some((j) => ehODono(j, meus, meuNumero));
+      if (souEu) return p.admin === "admin" || p.admin === "superadmin" || p.isAdmin === true || p.isSuperAdmin === true;
+    }
+    return undefined;
   }
 
   /** Os pares LID -> número dos participantes de um grupo (Baileys 7: `id` em LID com `phoneNumber`, ou `id` em número com `lid`). */
@@ -790,11 +990,19 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
 
   /** O número de um LID segundo a Baileys (o mapa dela fica na sessão: lid-mapping). undefined se ela não sabe. */
   async function numeroPelaBaileys(lid: string): Promise<string | undefined> {
+    // Com prazo curto (revisão P8): esta consulta está no laço serial de recebimento, e uma que nunca volta pararia tudo.
+    let relogioDoPrazo: unknown;
     try {
-      const pn = await socket?.signalRepository.lidMapping.getPNForLID(lid);
+      const consulta = socket?.signalRepository.lidMapping.getPNForLID(lid);
+      const prazo = new Promise<undefined>((resolver) => {
+        relogioDoPrazo = relogio.setTimeout(() => resolver(undefined), opcoes.esperaDoMapaDeLidMs ?? ESPERA_DO_MAPA_DE_LID_MS);
+      });
+      const pn = await Promise.race([consulta, prazo]);
       return pn && numeroDe(pn) ? normalizar(pn) : undefined;
     } catch {
       return undefined;
+    } finally {
+      relogio.clearTimeout(relogioDoPrazo);
     }
   }
 
@@ -846,8 +1054,118 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
     if (!mensagem) return undefined;
     const destino = await conversaDe(msg);
     if (!destino) return undefined;
-    if (destino.grupo && !mensagem.de_mim) completarRemetente(msg, destino.chave, mensagem);
+    completarMencoes(mensagem);
+    if (destino.grupo && !mensagem.de_mim) {
+      completarRemetente(msg, destino.chave, mensagem);
+      // 0.26.0, ticket 04: a menção ao dono fica com a mensagem (o leitor de grupos vê o chamado direto num grupo de insight).
+      const mencionados = mencoesDaMensagem(msg);
+      if (mencionados.length > 0 && mencionaODono(mencionados)) mensagem.menciona_dono = true;
+    }
     return { ...destino, mensagem };
+  }
+
+  /** 0.22.0: a conversa é a do dono com ele mesmo? Por número (id), por LID (lid), pelo número alternativo da chave ou pelo mapa de LIDs. */
+  async function ehConversaComigoMesmo(msg: WAMessage): Promise<boolean> {
+    const remoto = msg.key.remoteJid ? normalizar(msg.key.remoteJid) : "";
+    if (!ehIndividual(remoto)) return false;
+    const meuNumero = numeroDe(auth?.creds.me?.id ?? socket?.user?.id);
+    const meusLids = new Set<string>();
+    for (const j of [auth?.creds.me?.lid, (socket?.user as { lid?: string } | undefined)?.lid]) if (typeof j === "string" && j.includes("@")) meusLids.add(normalizar(j));
+    if (!ehLid(remoto)) return meuNumero !== undefined && numeroDe(remoto) === meuNumero;
+    if (meusLids.has(remoto)) return true;
+    if (!meuNumero) return false;
+    if (msg.key.remoteJidAlt && numeroDe(msg.key.remoteJidAlt) === meuNumero) return true;
+    if (banco.numeroDoLid(remoto) && numeroDe(banco.numeroDoLid(remoto)) === meuNumero) return true;
+    const pn = await numeroPelaBaileys(remoto);
+    return pn !== undefined && numeroDe(pn) === meuNumero;
+  }
+
+  /**
+   * 0.23.0, ticket 04: algum dos jids mencionados é o número do dono (em número ou em LID, com ou sem sufixo de aparelho)? 0.26.2,
+   * ticket 06: o número é comparado em E.164, como no admin (conta antiga do Brasil sem o nono dígito × menção com ele, e o contrário).
+   */
+  function mencionaODono(jids: readonly string[]): boolean {
+    const meus = new Set(jidsDoDono());
+    const meuNumero = meuE164();
+    return jids.some((bruto) => ehODono(normalizar(bruto), meus, meuNumero));
+  }
+
+  /**
+   * 0.30.0, ticket 01: completa as menções guardadas (os dígitos do número, do jid ou do mapa LID → número, e se é o dono) e diz se o
+   * autor da citada é o dono. Compara como a menção ao dono (ehODono: jids da conta, LID e número em E.164).
+   */
+  function completarMencoes(mensagem: MensagemGuardada): void {
+    if (!mensagem.mencoes && !mensagem.citada?.autor) return;
+    const meus = new Set(jidsDoDono());
+    const meuNumero = meuE164();
+    if (mensagem.mencoes) {
+      mensagem.mencoes = mensagem.mencoes.map(({ jid }) => {
+        if (ehODono(jid, meus, meuNumero)) return { jid, dono: true as const };
+        const numero = numeroDe(jid) ?? numeroDe(banco.numeroDoLid(jid));
+        return { jid, ...(numero ? { numero } : {}) };
+      });
+    }
+    if (mensagem.citada?.autor && ehODono(mensagem.citada.autor, meus, meuNumero)) mensagem.citada.do_dono = true;
+  }
+
+  /** 0.26.2: o número da conta do dono em E.164 (undefined sem conta conhecida). */
+  function meuE164(): string | undefined {
+    return e164(numeroDe(auth?.creds.me?.id ?? socket?.user?.id));
+  }
+
+  /**
+   * 0.26.2: este jid (já normalizado) é o dono? Por um dos jids dele (`meus`: número e LID) ou pelo número em E.164 (`meuNumero`, de
+   * meuE164), inclusive o que o mapa LID → número da extensão dá para um LID. Usado pelo admin (donoAdminEntre) e pela menção.
+   */
+  function ehODono(j: string, meus: ReadonlySet<string>, meuNumero: string | undefined): boolean {
+    if (meus.has(j)) return true;
+    return meuNumero !== undefined && e164(ehLid(j) ? numeroDe(banco.numeroDoLid(j)) : numeroDe(j)) === meuNumero;
+  }
+
+  /** 0.22.0: avisa quem decide pelo robô de cada mensagem do lote (já gravado). Nunca derruba a gravação. */
+  async function observarParaORobo(lote: readonly WAMessage[], aindaVale: () => boolean): Promise<void> {
+    for (const msg of lote) {
+      if (!aindaVale()) return;
+      await seguroAssincrono("robô: mensagem não observada", async () => {
+        const id = msg.key.id;
+        const jid = msg.key.remoteJid ? normalizar(msg.key.remoteJid) : undefined;
+        if (!id || !jid) return;
+        const ts = dataDaMensagem(msg, relogio.agora());
+        if (ts === undefined) return;
+        const grupo = ehGrupo(jid);
+        const convertida = converterMensagem(msg, { ts, grupo });
+        // Reação, aviso de protocolo, edição, mensagem vazia: não são conversa.
+        if (!convertida) return;
+        const deMim = msg.key.fromMe === true;
+        const eco = enviados.has(id);
+        const comigo = deMim && !eco ? await ehConversaComigoMesmo(msg) : false;
+        // 0.23.0: mensagem de outra pessoa numa conversa individual (o atendente decide se a conversa está marcada).
+        const deOutro = !deMim && !eco && !grupo && ehIndividual(jid);
+        // 0.23.0, ticket 02: o dono escreveu numa conversa individual (celular ou computador, sem ser eco nosso): o atendente decide se é uma atendida.
+        const donoEmOutra = deMim && !eco && !comigo && !grupo && ehIndividual(jid);
+        // 0.23.0, ticket 04: mensagem de grupo ESCOLHIDO (a sala de pedidos decide se é sala); grupo fora da lista nunca chega aqui.
+        const emGrupo = grupo && !eco && banco.grupoPermitido(jid);
+        const destino = comigo || deOutro || donoEmOutra || emGrupo ? await conversaDe(msg) : undefined;
+        const doGrupo = emGrupo && destino?.grupo === true;
+        const remetente = doGrupo && !deMim ? (autorDaMensagem(msg, true).numero ?? numeroDe(numeroDoParticipante(msg, destino!.chave))) : undefined;
+        const mencionados = doGrupo && !deMim ? mencoesDaMensagem(msg) : [];
+        opcoes.aoReceberMensagem?.({
+          id,
+          ts,
+          jid,
+          ...(destino ? { chave: destino.chave } : {}),
+          de_mim: deMim,
+          grupo,
+          na_conversa_comigo: comigo && destino !== undefined,
+          eco,
+          ...((comigo || deOutro || (doGrupo && !deMim)) && destino && convertida.tipo === "texto" && convertida.texto ? { texto: convertida.texto } : {}),
+          ...((deOutro || (doGrupo && !deMim)) && destino ? { tipo: convertida.tipo } : {}),
+          ...(remetente ? { remetente } : {}),
+          ...(mencionados.length > 0 && mencionaODono(mencionados) ? { menciona_dono: true } : {}),
+          ...(convertida.citada ? { citacao: true, citacao_id: convertida.citada.id } : {}),
+        });
+      });
+    }
   }
 
   /** Apagada para todos e editada: muda a linha guardada, só se quem apaga ou edita é quem escreveu. */
@@ -858,9 +1176,230 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
     const destino = await conversaDe(msg);
     if (!destino) return true;
     const autor = autorDaMensagem(msg, destino.grupo);
-    if (alt.tipo === "apagada") banco.apagarMensagem(destino.chave, alt.id, autor);
-    else banco.editarMensagem(destino.chave, alt.id, alt.texto, autor);
+    // 0.21.0: a hora da edição (ou da exclusão), para `editada_em` e `apagada_para_todos`.
+    const em = dataDaMensagem(msg, relogio.agora()) ?? relogio.agora();
+    if (alt.tipo === "apagada") banco.apagarMensagem(destino.chave, alt.id, autor, em);
+    else banco.editarMensagem(destino.chave, alt.id, alt.texto, autor, em);
     return true;
+  }
+
+  /** 0.21.0: os jids do dono (número e LID, sem aparelho), para enquete e voto. */
+  function jidsDoDono(): string[] {
+    const s = new Set<string>();
+    for (const j of [auth?.creds.me?.id, auth?.creds.me?.lid, socket?.user?.id, (socket?.user as { lid?: string } | undefined)?.lid]) if (typeof j === "string" && j.includes("@")) s.add(normalizar(j));
+    return [...s];
+  }
+
+  /**
+   * 0.21.0: uma reação (no `messages.upsert` ou no `messages.reaction`) vai para a mensagem alvo: uma por pessoa, a nova
+   * troca a anterior e emoji vazio tira. Mesmos filtros de sempre (conversaDe). Devolve se a mensagem era reação.
+   */
+  async function receberReacao(msg: WAMessage): Promise<boolean> {
+    const r = reacaoDaMensagem(msg);
+    if (!r) return false;
+    const destino = await conversaDe(msg);
+    if (!destino) return true;
+    const deMim = msg.key.fromMe === true;
+    const emGrupo = destino.grupo && !deMim;
+    const participante = emGrupo && msg.key.participant ? normalizar(msg.key.participant) : undefined;
+    const numero = emGrupo ? (autorDaMensagem(msg, true).numero ?? (participante ? numeroDe(banco.numeroDoLid(participante)) : undefined)) : undefined;
+    const mesmaPessoa = (x: ReacaoGuardada) => x.de_mim === deMim && (!emGrupo || (participante !== undefined && x.participante === participante) || (numero !== undefined && x.numero === numero));
+    const ts = r.ts ?? dataDaMensagem(msg, relogio.agora()) ?? relogio.agora();
+    const nome = emGrupo && msg.pushName ? msg.pushName.slice(0, 100) : undefined;
+    banco.alterarMensagens(destino.chave, [
+      {
+        id: r.alvo,
+        mudar: (m) => {
+          const outras = (m.reacoes ?? []).filter((x) => !mesmaPessoa(x));
+          const nova: ReacaoGuardada | undefined = r.emoji ? { emoji: r.emoji, de_mim: deMim, ts, ...(participante ? { participante } : {}), ...(nome ? { nome } : {}), ...(numero ? { numero } : {}) } : undefined;
+          if (!nova && outras.length === (m.reacoes ?? []).length) return undefined;
+          const lista = nova ? [...outras, nova] : outras;
+          const { reacoes: _velhas, ...resto } = m;
+          return lista.length > 0 ? { ...resto, reacoes: lista } : resto;
+        },
+      },
+    ]);
+    return true;
+  }
+
+  /**
+   * 0.21.0: um voto de enquete. A Baileys 7.0.1 não abre votos (o trecho está comentado em process-message.js): abre aqui,
+   * com o segredo guardado na mensagem da enquete. Guarda por votante (cifrado); o modelo só vê o total por opção.
+   */
+  async function receberVoto(msg: WAMessage): Promise<boolean> {
+    const v = votoDaMensagem(msg);
+    if (!v) return false;
+    const destino = await conversaDe(msg);
+    if (!destino) return true;
+    const deMim = msg.key.fromMe === true;
+    const votantes = deMim
+      ? jidsDoDono()
+      : [msg.key.participant ?? msg.key.remoteJid, msg.key.participantAlt ?? msg.key.remoteJidAlt].filter((j): j is string => typeof j === "string" && j.includes("@")).map(normalizar);
+    if (votantes.length === 0) return true;
+    // Por quem votou: o número quando se sabe (a mesma pessoa pode votar pelo LID e depois pelo número).
+    const chaveDoVotante = votantes.find((j) => numeroDe(j)) ?? (ehLid(votantes[0]!) ? (banco.numeroDoLid(votantes[0]!) ?? votantes[0]!) : votantes[0]!);
+    banco.alterarMensagens(destino.chave, [
+      {
+        id: v.enquete,
+        mudar: (m) => {
+          const e = m.enquete;
+          if (!e?.segredo) return undefined;
+          const criadores = m.de_mim
+            ? jidsDoDono()
+            : destino.grupo
+              ? [m.participante, m.remetente?.numero ? `${m.remetente.numero}@s.whatsapp.net` : undefined].filter((j): j is string => typeof j === "string")
+              : [destino.chave, banco.lidDoNumero(destino.chave), normalizar(msg.key.remoteJid ?? "")].filter((j): j is string => typeof j === "string" && j.includes("@"));
+          const escolhidas = abrirVoto(v.voto, { segredo: e.segredo, idDaEnquete: m.id, criadores, votantes, opcoes: e.opcoes });
+          if (!escolhidas) return undefined;
+          return { ...m, enquete: { ...e, votos: { ...(e.votos ?? {}), [chaveDoVotante]: escolhidas } } };
+        },
+      },
+    ]);
+    return true;
+  }
+
+  /**
+   * 0.21.0: um recibo de mensagem DO DONO. Individual: entregue e lida, com a hora. Grupo: só a contagem (quem leu nunca
+   * é guardado). Fica na memória e vai ao disco em lote (ESPERA_DOS_RECIBOS_MS), uma gravação por conversa.
+   */
+  async function anotarRecibo(chaveDaMensagem: { remoteJid?: string | null; remoteJidAlt?: string | null; id?: string | null; fromMe?: boolean | null }, tipo: "entregue" | "lida", ts: number): Promise<void> {
+    if (chaveDaMensagem.fromMe !== true || !chaveDaMensagem.id || !chaveDaMensagem.remoteJid) return;
+    const destino = await conversaDe({ key: { remoteJid: chaveDaMensagem.remoteJid, ...(chaveDaMensagem.remoteJidAlt ? { remoteJidAlt: chaveDaMensagem.remoteJidAlt } : {}), id: chaveDaMensagem.id, fromMe: true } } as WAMessage);
+    if (!destino) return;
+    const porId = recibosPendentes.get(destino.chave) ?? new Map();
+    recibosPendentes.set(destino.chave, porId);
+    const r = porId.get(chaveDaMensagem.id) ?? { grupo: destino.grupo, entregues: 0, lidas: 0 };
+    porId.set(chaveDaMensagem.id, r);
+    if (tipo === "entregue") {
+      r.entregues++;
+      r.entregue = Math.min(r.entregue ?? ts, ts);
+    } else {
+      r.lidas++;
+      r.lida = Math.min(r.lida ?? ts, ts);
+    }
+    if (temporizadorDosRecibos === undefined) {
+      const t = relogio.setTimeout(() => {
+        temporizadorDosRecibos = undefined;
+        recebidas = recebidas.then(() => gravarRecibos());
+      }, ESPERA_DOS_RECIBOS_MS);
+      t.unref?.();
+      temporizadorDosRecibos = t;
+    }
+  }
+
+  function gravarRecibos(): void {
+    relogio.clearTimeout(temporizadorDosRecibos);
+    temporizadorDosRecibos = undefined;
+    const conversas = [...recibosPendentes];
+    recibosPendentes.clear();
+    for (const [chave, porId] of conversas) {
+      seguro("recibos não gravados", () => {
+        banco.alterarMensagens(
+          chave,
+          [...porId].map(([id, r]) => ({
+            id,
+            mudar: (m: MensagemGuardada): MensagemGuardada | undefined => {
+              if (!m.de_mim) return undefined;
+              if (r.grupo) return { ...m, ...(r.entregues > 0 ? { entregue_a: (m.entregue_a ?? 0) + r.entregues } : {}), ...(r.lidas > 0 ? { lida_por: (m.lida_por ?? 0) + r.lidas } : {}) };
+              const l = { ...m.leitura };
+              // Lida também foi entregue (o recibo de entrega pode nem chegar).
+              const entregue = Math.min(...[l.entregue_em, r.entregue, r.lida].filter((x): x is number => x !== undefined));
+              if (Number.isFinite(entregue)) l.entregue_em = entregue;
+              if (r.lida !== undefined && l.lida_em === undefined) l.lida_em = r.lida;
+              if (l.entregue_em === m.leitura?.entregue_em && l.lida_em === m.leitura?.lida_em) return undefined;
+              return { ...m, leitura: l };
+            },
+          })),
+        );
+      });
+    }
+  }
+
+  /** 0.21.0: entrou, saiu, virou admin ou deixou de ser, num grupo ESCOLHIDO: vira evento da conversa do grupo. */
+  function receberParticipantes(evento: { id?: string; author?: string; authorPn?: string; participants?: ReadonlyArray<{ id?: string; phoneNumber?: string; lid?: string } | string>; action?: string }): void {
+    const grupo = evento.id ? normalizar(evento.id) : undefined;
+    if (!grupo || !ehGrupo(grupo) || !banco.grupoPermitido(grupo)) return;
+    if (evento.action !== "add" && evento.action !== "remove" && evento.action !== "promote" && evento.action !== "demote") return;
+    const pessoa = (id: string | undefined, pnAlt?: string): { numero?: string; participante?: string } => {
+      const j = id ? normalizar(id) : undefined;
+      const numero = numeroDe(pnAlt) ?? numeroDe(j) ?? (j && ehLid(j) ? numeroDe(banco.numeroDoLid(j) ?? participantesDosGrupos.get(grupo)?.get(j)) : undefined);
+      return { ...(numero ? { numero } : {}), ...(j && ehIndividual(j) ? { participante: j } : {}) };
+    };
+    const participantes = (evento.participants ?? []).slice(0, 200).map((p) => (typeof p === "string" ? pessoa(p) : pessoa(p.id ?? p.lid, p.phoneNumber)));
+    if (participantes.length === 0) return;
+    // 0.23.0, ticket 04: entrou alguém novo: a sala de pedidos daquele grupo (se for uma) pausa.
+    if (evento.action === "add") opcoes.aoEntrarNoGrupo?.(grupo, participantes.length);
+    const ts = relogio.agora();
+    const marca = createHash("sha256").update(`${evento.action}|${participantes.map((p) => p.participante ?? p.numero ?? "").join(",")}`).digest("hex").slice(0, 12);
+    const autor = evento.author || evento.authorPn ? pessoa(evento.author, evento.authorPn) : undefined;
+    const e: EventoGuardado = { id: `gp_${ts}_${marca}`, ts, tipo: "grupo", acao: evento.action, participantes, ...(autor && (autor.numero || autor.participante) ? { autor } : {}) };
+    seguro("evento do grupo não gravado", () => {
+      banco.gravarEvento(grupo, e);
+    });
+  }
+
+  /**
+   * 0.21.0: uma ligação (`call`). Só anota: NUNCA rejeita nem atende. Conversa individual (pelos filtros de sempre) ou
+   * grupo escolhido; o resto é ignorado. Um evento por ligação, atualizado a cada status.
+   */
+  async function receberLigacao(c: { id?: string; chatId?: string; from?: string; callerPn?: string; isGroup?: boolean; groupJid?: string; date?: Date; isVideo?: boolean; status?: string }): Promise<void> {
+    if (!c.id || !c.status) return;
+    let onde = ligacoes.get(c.id);
+    if (!onde) {
+      const ehDeGrupo = c.isGroup === true || typeof c.groupJid === "string";
+      const numero = numeroDe(c.callerPn) ?? numeroDe(c.from);
+      if (ehDeGrupo) {
+        const g = c.groupJid ? normalizar(c.groupJid) : undefined;
+        if (!g || !ehGrupo(g) || !banco.grupoPermitido(g)) return;
+        onde = { chave: g, video: c.isVideo === true, em_grupo: true, ...(numero ? { numero } : {}) };
+      } else {
+        const remoto = c.chatId ?? c.from;
+        if (!remoto) return;
+        const destino = await conversaDe({ key: { remoteJid: remoto, ...(c.callerPn ? { remoteJidAlt: c.callerPn } : {}), id: c.id, fromMe: false } } as WAMessage);
+        if (!destino || destino.grupo) return;
+        onde = { chave: destino.chave, video: c.isVideo === true, em_grupo: false };
+      }
+      if (ligacoes.size > 200) ligacoes.clear();
+      ligacoes.set(c.id, onde);
+    }
+    const id = `call_${createHash("sha256").update(c.id).digest("hex").slice(0, 16)}`;
+    const anterior = banco.evento(onde.chave, id);
+    const situacao = situacaoDaLigacao(anterior?.tipo === "ligacao" ? anterior.situacao : undefined, c.status);
+    if (!situacao) return;
+    const agora = relogio.agora();
+    const ts = anterior?.ts ?? (c.date instanceof Date && Number.isFinite(c.date.getTime()) ? c.date.getTime() : agora);
+    seguro("ligação não gravada", () => {
+      banco.gravarEvento(onde.chave, {
+        id,
+        ts,
+        tipo: "ligacao",
+        situacao: situacao satisfies SituacaoDaLigacao,
+        video: onde.video || (anterior?.tipo === "ligacao" && anterior.video),
+        em_grupo: onde.em_grupo,
+        ...(onde.em_grupo && onde.numero ? { quem: { numero: onde.numero } } : {}),
+        atualizada_em: agora,
+      });
+    });
+  }
+
+  /** 0.21.0: a trava de contato (reachout timelock): ativa = restrição, com o prazo quando vem. */
+  function receberTrava(t: unknown): void {
+    const x = t as { isActive?: unknown; timeEnforcementEnds?: unknown } | undefined;
+    if (!x || x.isActive !== true) return;
+    const fim = x.timeEnforcementEnds instanceof Date ? x.timeEnforcementEnds.getTime() : Number(x.timeEnforcementEnds);
+    const ate = Number.isFinite(fim) && fim > 0 ? (fim < 1e12 ? fim * 1000 : fim) : undefined;
+    alertar({ tipo: "restricao", em: relogio.agora(), ...(ate ? { ate } : {}) }, true);
+  }
+
+  /** 0.21.0: avisa o alerta (uma vez por tipo e código a cada 10 min, para um aviso repetido não encher o registro). */
+  const alertasRecentes = new Map<string, number>();
+  function alertar(alerta: Omit<AlertaDaConta, "envio_travado">, travar: boolean): void {
+    const chave = `${alerta.tipo}|${alerta.codigo ?? ""}`;
+    const visto = alertasRecentes.get(chave);
+    if (visto !== undefined && relogio.agora() - visto < 10 * 60_000) return;
+    alertasRecentes.set(chave, relogio.agora());
+    caixaPreta?.registrar("alerta_da_conta", { tipo: alerta.tipo, ...(alerta.codigo ? { codigo: alerta.codigo } : {}), travar });
+    seguro("alerta da conta", () => opcoes.aoAlertar?.(alerta, travar));
   }
 
   /**
@@ -896,8 +1435,11 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
     for (const msg of lote) {
       if (!aindaVale()) return;
       await seguroAssincrono("mensagem não gravada", async () => {
-        if (pendentes.size > 0 && (alteracaoDaMensagem(msg) || podeMudarOMapa(msg))) await gravarPendentes();
+        if (pendentes.size > 0 && (alteracaoDaMensagem(msg) || reacaoDaMensagem(msg) || votoDaMensagem(msg) || podeMudarOMapa(msg))) await gravarPendentes();
         if (await receberAlteracao(msg)) return;
+        // 0.21.0: reação e voto mudam a mensagem alvo (nunca viram mensagem nova).
+        if (await receberReacao(msg)) return;
+        if (await receberVoto(msg)) return;
         const p = await preparar(msg);
         if (!p) return;
         // `append` = entregue enquanto este aparelho estava offline (lib/Socket/messages-recv.js:1432, `node.attrs.offline`):
@@ -1331,9 +1873,9 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       maxMsgRetryCount: PEDIDOS_DE_REENVIO,
       enableAutoSessionRecreation: false, // Nod whatsapp.ts:338
       // Nod whatsapp.ts:339. Fica desligado de propósito: o MessageRetryManager que ele liga (lib/Socket/messages-send.js:32)
-      // guarda na memória não só o que enviamos (messages-send.js:879) mas também toda mensagem RECEBIDA e decifrada
-      // (messages-recv.js:1295), e muda o fluxo de reenvio (pedido ao celular com atraso, chave-base). O que importa
-      // dele, reenviar a NOSSA resposta a quem pediu, o getMessage abaixo faz.
+      // guarda na memória o que enviamos (messages-send.js:880) e, até a 7.0.1, também toda mensagem RECEBIDA e decifrada
+      // (a falha GHSA-mchp, corrigida na 7.0.2), e muda o fluxo de reenvio (pedido ao celular com atraso, chave-base). O que
+      // importa dele, reenviar a NOSSA resposta a quem pediu, o getMessage abaixo faz (é o contorno que o aviso recomenda).
       enableRecentMessageCache: false,
       // Desvio do Nod (whatsapp.ts:340 devolve sempre undefined): devolve só as respostas que NÓS enviamos nos últimos
       // 30 min, pelo id (o pedido de reenvio pode vir pelo LID), para quem recebeu não ficar com "aguardando mensagem".
@@ -1367,11 +1909,14 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       // 0.7.2: diagnóstico do pedido de histórico, antes de qualquer filtro (só olha; não grava nem ignora nada).
       if (pedidosDeHistorico.size > 0) seguro("diagnóstico do histórico", () => observarProtocolo(evento.messages));
       if (evento.requestId) return;
-      const lote = evento.messages.slice(0, Math.max(0, TETO_DA_FILA - naFila));
+      // 0.30.1 (Baileys 7.2.0): o <status> que vem de um grupo escolhido agora é decifrado e chega aqui com `isGroupStatus`
+      // ou `statusKind` (antes só recebia o ack). Status nunca é guardado (o de contato já cai no shouldIgnoreJid).
+      const lote = evento.messages.filter((m) => !ehStatus(m)).slice(0, Math.max(0, TETO_DA_FILA - naFila));
       naFila += lote.length;
       const tipo = evento.type === "notify" ? "notify" : "append";
       recebidas = recebidas
         .then(() => receberLoteAoVivo(lote, tipo, () => !(fechado || parado || socket !== atual)))
+        .then(() => (opcoes.aoReceberMensagem ? observarParaORobo(lote, () => !(fechado || parado || socket !== atual)) : undefined))
         .finally(() => {
           naFila -= lote.length;
         });
@@ -1415,8 +1960,13 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       const aoRecibo = (no: unknown) => {
         if (!(fechado || parado || socket !== atual)) seguro("diagnóstico do histórico", () => verNoWs("recibo", no));
       };
-      // 0.7.4: todo nó que chega (o `frame` sai antes de qualquer `CB:<tag>`, lib/Socket/socket.js:446), resumido.
+      // 0.7.4: todo nó que chega (o `frame` sai antes de qualquer `CB:<tag>`, lib/Socket/socket.js:652 na 7.2.0), resumido.
       const aoNo = (no: unknown) => {
+        if ((no as { tag?: unknown } | null)?.tag === "stream:error" && !(fechado || parado || socket !== atual)) {
+          seguro("erro do fluxo", () => {
+            ultimoErroDoFluxo = erroDoFluxo(no);
+          });
+        }
         if (pedidosDeHistorico.size > 0 && !(fechado || parado || socket !== atual)) seguro("diagnóstico do histórico", () => verNo(no));
       };
       ws.on("CB:ack,class:message", aoAck);
@@ -1473,10 +2023,61 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
     });
 
     // Conexão: QR, aberta e fechada (Nod whatsapp.ts:372-424).
+    // 0.21.0: reações, recibos, entradas e saídas de grupo, ligações e o aviso de limite. Tudo só anota.
+    const ouvir = atual.ev.on as unknown as (nome: string, f: (dados: unknown) => void) => void;
+    ouvir.call(atual.ev, "messages.reaction", (dados) => {
+      if (fechado || socket !== atual) return;
+      const lista = Array.isArray(dados) ? (dados as Array<{ key?: WAMessage["key"]; reaction?: { key?: WAMessage["key"]; text?: string | null; senderTimestampMs?: unknown } }>) : [];
+      for (const r of lista) {
+        if (!r.key?.id || !r.key.remoteJid || !r.reaction) continue;
+        const quem = r.reaction.key ?? r.key;
+        const msg = { key: { ...quem, remoteJid: r.key.remoteJid, ...(r.key.remoteJidAlt ? { remoteJidAlt: r.key.remoteJidAlt } : {}) }, message: { reactionMessage: { key: r.key, text: r.reaction.text ?? "", senderTimestampMs: r.reaction.senderTimestampMs } } } as unknown as WAMessage;
+        recebidas = recebidas.then(() => seguroAssincrono("reação não gravada", () => receberReacao(msg).then(() => undefined)));
+      }
+    });
+    ouvir.call(atual.ev, "messages.update", (dados) => {
+      if (fechado || socket !== atual) return;
+      for (const u of Array.isArray(dados) ? (dados as Array<{ key?: WAMessage["key"]; update?: { status?: number | null } }>) : []) {
+        const status = u.update?.status;
+        if (!u.key || typeof status !== "number" || u.key.fromMe !== true) continue;
+        const tipo = status >= 4 ? "lida" : status === 3 ? "entregue" : undefined;
+        if (!tipo) continue;
+        const chave = u.key;
+        recebidas = recebidas.then(() => seguroAssincrono("recibo", () => anotarRecibo(chave, tipo, relogio.agora())));
+      }
+    });
+    ouvir.call(atual.ev, "message-receipt.update", (dados) => {
+      if (fechado || socket !== atual) return;
+      for (const u of Array.isArray(dados) ? (dados as Array<{ key?: WAMessage["key"]; receipt?: { readTimestamp?: unknown; receiptTimestamp?: unknown; playedTimestamp?: unknown } }>) : []) {
+        if (!u.key || !u.receipt) continue;
+        const lida = u.receipt.readTimestamp ?? u.receipt.playedTimestamp;
+        const quando = Number(lida ?? u.receipt.receiptTimestamp);
+        const ts = Number.isFinite(quando) && quando > 0 ? quando * 1000 : relogio.agora();
+        const chave = u.key;
+        recebidas = recebidas.then(() => seguroAssincrono("recibo", () => anotarRecibo(chave, lida ? "lida" : "entregue", ts)));
+      }
+    });
+    ouvir.call(atual.ev, "group-participants.update", (dados) => {
+      if (fechado || socket !== atual) return;
+      recebidas = recebidas.then(() => seguro("evento do grupo", () => receberParticipantes(dados as Parameters<typeof receberParticipantes>[0])));
+    });
+    ouvir.call(atual.ev, "call", (dados) => {
+      if (fechado || socket !== atual) return;
+      for (const c of Array.isArray(dados) ? dados : []) {
+        recebidas = recebidas.then(() => seguroAssincrono("ligação", () => receberLigacao(c as Parameters<typeof receberLigacao>[0])));
+      }
+    });
+    ouvir.call(atual.ev, "message-capping.update", (dados) => {
+      if (fechado || socket !== atual) return;
+      const status = (dados as { capping_status?: unknown; cappingStatus?: unknown } | undefined)?.capping_status ?? (dados as { cappingStatus?: unknown } | undefined)?.cappingStatus;
+      if (status === undefined || status === null || status === "NONE" || status === 0) return;
+      alertar({ tipo: "limite_de_conversas_novas", em: relogio.agora() }, true);
+    });
+
     atual.ev.on("connection.update", (update) => {
       if (fechado || parado || socket !== atual) return;
       if (update.isNewLogin) {
-        // pair-success (lib/Socket/socket.js:729-736): a sessão já está pareada. O prazo de 5 min do pareamento sai daqui:
+        // pair-success (lib/Socket/socket.js:1235 na 7.2.0): a sessão já está pareada. O prazo de 5 min do pareamento sai daqui:
         // se a reconexão 515 que vem depois demorar, ele apagaria uma sessão que deu certo.
         relogio.clearTimeout(expiracao);
         qrLido = true;
@@ -1493,6 +2094,32 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
         }
         // O QR nunca sai em log nem em erro: só o cartão de pareamento o desenha (wa_estado_pareamento_tela).
         registrarSegredo(update.qr);
+        if (numeroDoCodigo) {
+          // 0.21.0: pareamento por código. O pedido do código só vale depois do primeiro QR (a conexão já está pronta).
+          if (!codigoPedido) {
+            codigoPedido = true;
+            const numero = numeroDoCodigo;
+            estado = { situacao: "conectando", ...marcasDoPareamento() };
+            const pedir = atual.requestPairingCode;
+            if (typeof pedir !== "function") {
+              parar("parado", "Esta versão da biblioteca não pede código de pareamento. Use o QR.");
+              return;
+            }
+            void Promise.resolve()
+              .then(() => pedir.call(atual, numero))
+              .then(
+                (codigo) => {
+                  if (fechado || parado || socket !== atual || qrLido) return;
+                  estado = { situacao: "aguardando_codigo", pareando: true, codigo_de_pareamento: String(codigo), expira_em: new Date(relogio.agora() + PRAZO_DO_PAREAMENTO_MS).toISOString() };
+                },
+                (erro) => {
+                  avisar("o código de pareamento não veio", erro);
+                  if (!fechado && socket === atual) parar("parado", "O WhatsApp não devolveu o código de pareamento. Confira o número (com DDI e DDD) ou use o QR.");
+                },
+              );
+          }
+          return;
+        }
         estado = { situacao: "aguardando_qr", pareando: true, qr: update.qr, expira_em: new Date(relogio.agora() + VIDA_DO_QR_MS).toISOString() };
       }
       if (update.connection === "open") {
@@ -1503,6 +2130,7 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
           sem_conexao_s: caiuEm !== undefined ? Math.round((agora - caiuEm) / 1000) : null,
         });
         abriuEm = agora;
+        ultimoErroDoFluxo = undefined;
         relogio.clearTimeout(expiracao); // Nod whatsapp.ts:388
         tentativa = 0; // Nod whatsapp.ts:389
         pareando = false;
@@ -1513,16 +2141,36 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
           void salvar({ "ligado-em": String(ligadoEm) }).catch(() => {});
         }
         // Metadados dos grupos uma vez ao conectar, se o cache passou de 1 h (decisão da Fase 2). Nenhuma mensagem é decifrada.
-        if (!banco.cacheDeGruposFresco(relogio.agora())) {
+        // 0.26.0, ticket 04: também se o cache é de antes da conferência do admin (uma vez): o modo insight × trabalho depende dele.
+        const cache = banco.cacheDeGrupos();
+        const semAdmin = cache !== null && cache.com_admin !== true;
+        if (!banco.cacheDeGruposFresco(relogio.agora()) || semAdmin) {
           recebidas = recebidas.then(() => buscarGrupos().then(() => undefined, (erro) => avisar("não busquei os grupos", erro)));
         }
         // 0.15.1: a agenda automática (agenda.ts) decide se pede a agenda; dispara sem esperar.
         const aposPareamento = abrirAposPareamento;
         abrirAposPareamento = false;
         seguro("agenda automática", () => opcoes.aoAbrirConexao?.(aposPareamento));
+        // 0.21.0: a trava de conversas novas (reachout timelock), uma vez por conexão, se a biblioteca souber pedir.
+        const travaDeContato = atual.fetchAccountReachoutTimelock;
+        if (typeof travaDeContato === "function") {
+          void Promise.resolve()
+            .then(() => travaDeContato.call(atual))
+            .then(
+              (t) => receberTrava(t),
+              () => undefined,
+            );
+        }
       }
+      // 0.21.0: o WhatsApp avisa a trava de contato também pelo connection.update.
+      const trava = (update as { reachoutTimeLock?: unknown }).reachoutTimeLock;
+      if (trava) receberTrava(trava);
       if (update.connection === "close") {
-        const codigo = (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+        const erroDaQueda = update.lastDisconnect?.error as { output?: { statusCode?: number }; data?: unknown } | undefined;
+        const codigo = erroDaQueda?.output?.statusCode;
+        // 0.21.0: restrição, versão velha e sessão encerrada pelo WhatsApp viram alerta (sem conteúdo) e travam o envio.
+        const tipoDoAlerta = alertaDoCodigo(codigo, erroDaQueda?.data);
+        if (tipoDoAlerta) alertar({ tipo: tipoDoAlerta, em: relogio.agora(), ...(codigo ? { codigo } : {}) }, tipoDoAlerta !== "sessao_encerrada_pelo_whatsapp");
         // 0.7.4: caixa-preta (só o código numérico e a duração) e o diagnóstico do pedido de histórico em andamento.
         const agora = relogio.agora();
         caixaPreta?.registrar("conexao_caiu", {
@@ -1531,7 +2179,12 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
         });
         caiuEm = agora;
         for (const p of pedidosDeHistorico.values()) alvoDe(p).conexao_caiu_durante_o_pedido = true;
-        if (codigo === DisconnectReason.loggedOut) {
+        const semApagar = saidaSemApagar(codigo, erroDaQueda, ultimoErroDoFluxo);
+        ultimoErroDoFluxo = undefined;
+        if (semApagar) {
+          // 0.30.1, ticket 02: para de vez (sem laço de reconexão) e não apaga sessão nem banco.
+          parar("parado", MOTIVO_SEM_APAGAR[semApagar], codigo);
+        } else if (codigo === DisconnectReason.loggedOut) {
           // Nod whatsapp.ts:403-407: saiu do aparelho vinculado = apaga a sessão. Aqui apaga também o banco e as
           // listas, igual ao wa_desconectar (decisão da Fase 2).
           parar("sessao_encerrada", "O aparelho foi desconectado pelo celular (loggedOut). A sessão e as mensagens guardadas foram apagadas; será preciso parear de novo.", codigo);
@@ -1574,8 +2227,12 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
     reconexao = t;
   }
 
-  async function iniciar(op: { parear?: boolean } = {}): Promise<void> {
+  async function iniciar(op: { parear?: boolean; numero?: string } = {}): Promise<void> {
     if (fechado || parado) return;
+    if (op.parear) {
+      numeroDoCodigo = op.numero ? op.numero.replace(/\D/g, "") || undefined : undefined;
+      codigoPedido = false;
+    }
     iniciando ??= (async () => {
       const credenciais = await sessao.get("creds");
       const creds = credenciais ? JSON.parse(credenciais, BufferJSON.reviver) : undefined;
@@ -1609,6 +2266,13 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
             const valores: Record<string, string | null> = Object.create(null);
             for (const [tipo, entradas] of Object.entries(dados)) {
               for (const [id, valor] of Object.entries(entradas ?? {})) {
+                // 0.30.1: a Baileys 7.2.0 guarda o segredo de toda mensagem que vê, inclusive as do histórico do pareamento
+                // de grupos não escolhidos e de contatos da lista "nunca ler" (o histórico não passa pelo shouldIgnoreJid).
+                // O id do registro leva a conversa: de conversa ignorada, nada é gravado (apagar continua valendo).
+                if (tipo === "message-secret" && valor != null) {
+                  const conversa = conversaDoSegredo(id);
+                  if (!conversa || banco.deveIgnorar(conversa)) continue;
+                }
                 valores[`${tipo}:${id}`] = valor == null ? null : JSON.stringify(valor, BufferJSON.replacer);
               }
             }
@@ -1661,6 +2325,7 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       }
     },
     registrarEnviado,
+    jaEnviei: (id) => enviados.has(id),
     buscarGrupos,
     async responder(jid, texto, citar, opcoes) {
       const atual = socket;
@@ -1668,9 +2333,11 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       if (!ehIndividual(jid) && !ehGrupo(jid)) throw new Error("Só se responde conversa individual ou grupo. Nada foi enviado.");
       if (ehGrupo(jid) && !banco.grupoPermitido(jid)) throw new Error("Esse grupo não está entre os escolhidos. Nada foi enviado.");
       // "Digitando…" por 1 a 3 s e depois "pausado". NUNCA "available": o dono não aparece online.
-      await atual.sendPresenceUpdate("composing", jid);
-      await dormir(esperaDigitando());
-      await atual.sendPresenceUpdate("paused", jid);
+      if (!opcoes?.semDigitando) {
+        await atual.sendPresenceUpdate("composing", jid);
+        await dormir(opcoes?.esperaDigitandoMs ?? esperaDigitando());
+        await atual.sendPresenceUpdate("paused", jid);
+      }
       if (socket !== atual || estado.situacao !== "conectado") throw new Error("A conexão caiu antes do envio. Nada foi enviado.");
       // Id nosso, guardado ANTES de enviar: o eco nunca vira mensagem recebida (Nod whatsapp.ts:489-492).
       const id = generateMessageIDV2(atual.user?.id);
@@ -1705,6 +2372,37 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
               ...(opcoes?.rascunho ? { rascunho_da_ia: opcoes.rascunho } : {}),
             },
           ],
+          { contarNaoLidas: true },
+        );
+      });
+      return { id, ts };
+    },
+    async enquete(jid, pergunta, opcoesDaEnquete, multipla) {
+      const atual = socket;
+      if (!atual || estado.situacao !== "conectado") throw new Error("O WhatsApp não está conectado agora. Nada foi enviado.");
+      if (!ehIndividual(jid) && !ehGrupo(jid)) throw new Error("Enquete só vai para conversa individual ou grupo. Nada foi enviado.");
+      if (ehGrupo(jid) && !banco.grupoPermitido(jid)) throw new Error("Esse grupo não está entre os escolhidos. Nada foi enviado.");
+      await atual.sendPresenceUpdate("composing", jid);
+      await dormir(esperaDigitando());
+      await atual.sendPresenceUpdate("paused", jid);
+      if (socket !== atual || estado.situacao !== "conectado") throw new Error("A conexão caiu antes do envio. Nada foi enviado.");
+      const id = generateMessageIDV2(atual.user?.id);
+      await registrarEnviado(id);
+      const segredo = randomBytes(32);
+      const escolhas = multipla ? 0 : 1;
+      const r = await atual.sendMessage(jid, { poll: { name: pergunta, values: [...opcoesDaEnquete], selectableCount: escolhas, messageSecret: segredo } }, { messageId: id });
+      const devolvido = r?.key?.id ?? undefined;
+      if (r?.message) {
+        respostasRecentes.set(id, { message: r.message, em: relogio.agora() });
+        while (respostasRecentes.size > MAXIMO_DE_RESPOSTAS_EM_MEMORIA) respostasRecentes.delete(respostasRecentes.keys().next().value!);
+      }
+      if (devolvido && devolvido !== id) await registrarEnviado(devolvido);
+      if (devolvido !== id) throw new Error("O WhatsApp não devolveu o id da enquete. Ela pode ter saído: confira no celular antes de pedir de novo.");
+      const ts = relogio.agora();
+      seguro("enquete não gravada", () => {
+        banco.gravarMensagens(
+          jid,
+          [{ id, ts, de_mim: true, tipo: "enquete", texto: pergunta, enquete: { opcoes: [...opcoesDaEnquete], escolhas, segredo: segredo.toString("base64") } }],
           { contarNaoLidas: true },
         );
       });
@@ -2051,6 +2749,10 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
     async esperar() {
       await iniciando;
       await recebidas;
+      if (recibosPendentes.size > 0) {
+        recebidas = recebidas.then(() => gravarRecibos());
+        await recebidas;
+      }
       while (tratandoContatos) await tratandoContatos;
       await gravacoes;
     },
@@ -2068,6 +2770,7 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       await iniciando;
       await gravacoes;
       await recebidas;
+      if (recibosPendentes.size > 0) gravarRecibos();
       // 0.7.4: o histórico somado da última rajada não fica sem registro.
       for (const chave of [...historicoNaCaixaPreta.keys()]) despejarHistorico(chave);
       await sessao.esperar();

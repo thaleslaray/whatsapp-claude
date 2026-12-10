@@ -1,22 +1,21 @@
-// O cartão: endereços (com versão e o apelido fixo), as duas chaves do resourceUri, a visibilidade das ferramentas da
-// tela, o HTML (rodapé com a versão, "Ver detalhes", texto editável), e a lógica da tela sem DOM: texto editável,
-// cartão recriado que se ajusta e acompanhamento do QR.
+// O cartão, que desde a 0.27.0 é só do pareamento: endereços (com versão e o apelido fixo), as duas chaves do
+// resourceUri, a visibilidade das ferramentas da tela, o HTML (rodapé com a versão, "Ver detalhes", sem o texto editável
+// nem o lote, que saíram com o cartão das mensagens), e a lógica da tela sem DOM: a mensagem do chat, cartão recriado
+// que se ajusta e acompanhamento do QR.
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, it } from "node:test";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
-import { codigoDoTextoEditado } from "../src/confirmacao.ts";
 import { URI_TELA, URI_TELA_FIXA } from "../src/escrita.ts";
 import { HTML_CONFIRMAR } from "../src/ui-gerada.ts";
 import { VERSAO_SERVIDOR } from "../src/versao.ts";
-import { codigoEditado, dataCurta, destinatario, mensagemDeConfirmacao, podeEnviar, rotuloDoContador, separarDetalhes, ultimasParaMostrar } from "../ui/edicao.js";
+import { confirmacaoPeloChat, destinatario, mensagemDeConfirmacao, separarDetalhes } from "../ui/edicao.js";
 import { acompanharPareamento, etapaFinal, fraseDaEtapa, INSTRUCAO_DO_CELULAR, lerEtapa, rotuloDaContagem, segundosQueFaltam } from "../ui/pareamento.js";
 import { aguardarEnvio, planoDaSituacao } from "../ui/situacao.js";
-import { ANA, assentar, chamarCru, clicar, conectar, conectarCliente, ligarEnvio, montar, pedidoDa, pn, type Montagem } from "./ajuda.ts";
+import { ANA, assentar, chamarCru, conectar, conectarCliente, ligarEnvio, montar, pedidoDa, pn, type Montagem } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,10 +51,13 @@ describe("endereço e registro do cartão", () => {
     assert.ok(HTML_CONFIRMAR.includes(`v${VERSAO_SERVIDOR}</p>`), "rodapé com a versão");
   });
 
-  it("toda ferramenta com cartão manda as duas chaves (_meta.ui.resourceUri e ui/resourceUri); as da tela ficam escondidas do modelo", async () => {
+  it("só o pareamento tem cartão: ele manda as duas chaves (_meta.ui.resourceUri e ui/resourceUri); as da tela ficam escondidas do modelo; as do formulário não anunciam cartão", async () => {
     const c = await cliente();
     const ferramentas = (await c.listTools()).tools as Array<{ name: string; _meta?: Record<string, unknown> }>;
-    const comCartao = ["wa_parear", "wa_envio", "wa_responder", "wa_desconectar"];
+    const comCartao = ["wa_parear", "wa_confirmar", "wa_qr"];
+    for (const nome of ["wa_envio", "wa_responder", "wa_desconectar", "wa_responder_lote", "wa_robo", "wa_cancelar"]) {
+      assert.equal(ferramentas.find((x) => x.name === nome)!._meta?.ui, undefined, `${nome}: sem cartão`);
+    }
     const daTela = ["wa_confirmar_tela", "wa_cancelar_pedido", "wa_estado_pedido_tela", "wa_estado_pareamento_tela"];
     for (const nome of [...comCartao, ...daTela]) {
       const f = ferramentas.find((x) => x.name === nome)!;
@@ -82,72 +84,54 @@ describe("endereço e registro do cartão", () => {
     const html = novo[0]?.text ?? "";
     for (const trecho of [
       "wa_confirmar_tela", "wa_cancelar_pedido", "wa_estado_pedido_tela", "wa_estado_pareamento_tela", "serverTools",
-      "Confirmo o pedido ", "Cancelo o pedido ", "NÃO TEM VOLTA", "Ver detalhes", "você pode editar", "Clique uma vez e espere",
+      "Confirmo o pedido ", "Cancelo o pedido ", "Ver detalhes", "Clique uma vez e espere", "Mostrar novo QR", "Já escaneei",
       "Aparelhos conectados > Conectar aparelho", "prefers-color-scheme: dark", "--color-background-primary",
     ]) {
       assert.ok(html.includes(trecho), `o cartão não contém "${trecho}"`);
     }
+    // 0.27.0: o cartão das mensagens saiu (texto editável, lote, arquivo, "De outra pessoa").
+    for (const fora of ["você pode editar", "Enviar todas", "campo-texto", "com este texto", "Últimas mensagens que você recebeu"]) {
+      assert.ok(!html.includes(fora), `o cartão ainda contém "${fora}"`);
+    }
   });
 });
 
-describe("texto editável no cartão", () => {
-  it("contador, limite em caracteres (emoji conta 1) e Enviar desligado com texto vazio ou grande", () => {
-    assert.equal(rotuloDoContador("abc 😀", 4096, "caracteres"), "5 de 4096 caracteres");
-    assert.equal(podeEnviar("", 4096, "caracteres"), false);
-    assert.equal(podeEnviar("  \n", 4096, "caracteres"), false);
-    assert.equal(podeEnviar("😀".repeat(4096), 4096, "caracteres"), true);
-    assert.equal(podeEnviar("😀".repeat(4097), 4096, "caracteres"), false);
+describe("o que o cartão do pareamento manda e mostra", () => {
+  it("mensagem da aba Code (sem serverTools): só o id e o código de conversa, nunca texto", () => {
+    assert.equal(mensagemDeConfirmacao("ab12", "c0d1"), "Confirmo o pedido ab12, código c0d1.");
+    assert.doesNotMatch(confirmacaoPeloChat("ab12", "0".repeat(32)), /com este texto|0{32}/);
   });
 
-  it("o código editado do cartão é o mesmo que o servidor espera", () => {
-    const codigo = "0123456789abcdef0123456789abcdef";
-    const texto = "Olá 😀\nsegunda linha";
-    const independente = createHash("sha256").update(`${codigo}\n${texto}`, "utf8").digest("hex").slice(0, 32);
-    assert.equal(codigoEditado(codigo, texto), independente);
-    assert.equal(codigoDoTextoEditado(codigo, texto), independente);
-  });
-
-  it("mensagem da aba Code (sem serverTools), com e sem texto editado", () => {
-    assert.equal(mensagemDeConfirmacao("ab12", "c0d1", null), "Confirmo o pedido ab12, código c0d1.");
-    assert.equal(mensagemDeConfirmacao("ab12", "c0d1", "novo"), "Confirmo o pedido ab12, código c0d1, com este texto:\nnovo");
-  });
-
-  it("para quem, últimas recebidas, data curta e \"Ver detalhes\"", () => {
+  it("para quem (o resumo do registro) e \"Ver detalhes\"", () => {
     assert.equal(destinatario({ alvo: "+55 11 91234-5678 · c_1", conteudo_de_terceiros: { nome: "Ana" } }), "Ana (+55 11 91234-5678 · c_1)");
     assert.equal(destinatario({ alvo: "este Mac" }), "este Mac");
-    assert.deepEqual(ultimasParaMostrar({ conteudo_de_terceiros: { ultimas_recebidas: [{ data: "x", texto: "a" }, { texto: 3 }] } }), [{ data: "x", texto: "a" }]);
-    assert.match(dataCurta("2026-11-12T10:05:00.000Z"), /^\d{2}\/11 \d{2}:05$/);
-    assert.equal(dataCurta("lixo"), "");
     assert.deepEqual(separarDetalhes(["Aviso: cuidado", "a", "b"]), { aVista: ["Aviso: cuidado"], recolhidas: ["a", "b"] });
     assert.deepEqual(separarDetalhes(["só uma"]), { aVista: ["só uma"], recolhidas: [] });
   });
 });
 
 describe("o cartão recriado pelo app se ajusta", () => {
-  it("pergunta o estado do pedido e decide: pendente fica; enviado trava e diz que já foi; cancelado e vencido travam", async () => {
+  it("pergunta o estado do pedido de pareamento e decide: pendente fica; cancelado, inexistente e pedido do formulário travam", async () => {
+    m = await montar({ pareada: false });
+    await m.ctx.partida();
+    const { cliente: c, fechar } = await conectarCliente(m.ctx);
+    fecharCliente = fechar;
+    const previa = await chamarCru(c, "wa_parear", {});
+    const { id } = pedidoDa(previa);
+    const consultar = (pedido: string) => chamarCru(c, "wa_estado_pedido_tela", { id: pedido });
+
+    assert.equal(planoDaSituacao(await consultar(id), "parear").acao, "nada", "pendente: o cartão fica como está");
+    await chamarCru(c, "wa_cancelar_pedido", { id });
+    assert.equal(planoDaSituacao(await consultar(id), "parear").acao, "travar");
+    assert.equal(planoDaSituacao(await consultar("naoexiste"), "parear").acao, "travar");
+  });
+
+  it("o pedido do formulário não existe para o cartão (wa_estado_pedido_tela diz inexistente)", async () => {
     const c = await cliente();
     await ligarEnvio(c);
-    const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "oi" });
-    const { id } = pedidoDa(previa);
-    const consultar = () => chamarCru(c, "wa_estado_pedido_tela", { id });
-
-    assert.equal(planoDaSituacao(await consultar(), "responder").acao, "nada", "pendente: o cartão fica como está");
-    await clicar(c, previa);
-    const depois = await consultar();
-    assert.equal(depois.structuredContent!.estado, "usado");
-    assert.equal(depois.structuredContent!.tipo, "responder");
-    const plano = planoDaSituacao(depois, "responder");
-    assert.deepEqual(plano, { acao: "feito", mensagem: "Esta resposta já foi enviada.", tipo: "ok" });
-    assert.equal((await clicar(c, previa)).isError, true, "e o servidor recusa um segundo clique");
-
-    const outra = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "outra" });
-    await chamarCru(c, "wa_cancelar_pedido", { id: pedidoDa(outra).id });
-    assert.equal(planoDaSituacao(await chamarCru(c, "wa_estado_pedido_tela", { id: pedidoDa(outra).id })).acao, "travar");
-    assert.equal(planoDaSituacao(await chamarCru(c, "wa_estado_pedido_tela", { id: "naoexiste" })).acao, "travar");
-
-    const envio = await chamarCru(c, "wa_envio", { ligar: false });
-    await clicar(c, envio);
-    assert.equal(planoDaSituacao(await chamarCru(c, "wa_estado_pedido_tela", { id: pedidoDa(envio).id })).mensagem, "O envio já está desligado.");
+    const formulario = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "oi" });
+    const estado = await chamarCru(c, "wa_estado_pedido_tela", { id: pedidoDa(formulario).id });
+    assert.equal(estado.structuredContent?.estado, "inexistente");
   });
 
   it("pareamento já confirmado: o cartão recriado volta a acompanhar o QR", () => {

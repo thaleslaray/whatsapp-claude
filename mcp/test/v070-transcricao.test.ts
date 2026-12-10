@@ -25,7 +25,7 @@ import {
   type MotorDeTranscricao,
   type OpcoesDaTranscricao,
 } from "../src/transcricao.ts";
-import { ANA, assentar, BETO, chamarCru, clicar, conectar, conectarCliente, GRUPO, montar, pn, textoDe, type Montagem, type OpcoesMontagem, type Resultado } from "./ajuda.ts";
+import { ANA, assentar, BETO, chamarCru, clicar, conectar, conectarCliente, ehFormularioDoApp, formularioDe, GRUPO, montar, pn, recusar, textoDe, type Montagem, type OpcoesMontagem, type Resultado } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 
 const montagens: Montagem[] = [];
@@ -207,31 +207,33 @@ async function cenario(o: OpcoesCenario = {}) {
 
 const transcrever = (c: Awaited<ReturnType<typeof cenario>>["c"], conversa: string, mensagem: string) => chamarCru(c, "wa_transcrever", { conversa, mensagem });
 
-describe("wa_transcrever sem o modelo: o cartão para baixar", () => {
-  it("mostra o cartão (190 MB, huggingface.co, uma vez só) sem baixar nada, nem o áudio do WhatsApp, e sem contar", async () => {
+describe("wa_transcrever sem o modelo: o formulário para baixar (0.27.0)", () => {
+  it("abre o formulário (190 MB, huggingface.co, uma vez só) sem baixar nada, nem o áudio do WhatsApp, e sem contar; recusar não baixa", async () => {
     const { m, c, cdn, hf, carregados } = await cenario({ comModelo: false, audios: [{ id: "A1", plano: oggFalso(12) }] });
     const r = await transcrever(c, ANA, "A1");
-    assert.equal(r.isError, undefined, textoDe(r));
-    const previa = r._meta?.previa as Record<string, unknown>;
-    assert.equal(previa.tipo, "modelo");
-    const detalhes = (previa.detalhes as string[]).join(" ");
-    assert.match(detalhes, /Baixar o modelo de transcrição, 0 MB, de huggingface\.co, uma vez só/); // o "modelo" de teste é pequeno
-    assert.match(detalhes, /wa_desconectar não o apaga/);
-    assert.match(String(r.structuredContent?.para_o_claude), /Nada aconteceu ainda/);
-    assert.equal(hf.pedidos.length, 0, "baixou antes do clique");
+    const f = formularioDe(r);
+    assert.match(f.message, /^Baixar o modelo de transcrição/);
+    assert.match(f.message, /Baixar o modelo de transcrição, 0 MB, de huggingface\.co, uma vez só/); // o "modelo" de teste é pequeno
+    assert.match(f.message, /wa_desconectar não o apaga/);
+    assert.equal(f.requestedSchema.properties.confirmo!.title, "Baixar o modelo");
+    assert.equal(hf.pedidos.length, 0, "baixou antes do sim");
     assert.equal(cdn.pedidos, 0, "baixou o áudio antes de haver modelo");
     assert.equal(carregados.length, 0);
     assert.equal((await m.ctx.nucleo()).banco.contagemDoDia("aberturas", Date.now()), 0);
+    const recusado = await recusar(r);
+    assert.equal(recusado.structuredContent?.estado, "recusado");
+    assert.equal(hf.pedidos.length, 0, "recusar não baixa");
+    assert.equal(m.ctx.modelo.estado().situacao, "ausente");
   });
 
-  it("o texto do cartão de verdade diz 190 MB", async () => {
+  it("o texto do formulário de verdade diz 190 MB", async () => {
     const m = await montar({ pareada: false });
     montagens.push(m);
     assert.equal(m.ctx.modelo.esperado.tamanho, 190_085_487);
     assert.equal(MB(m.ctx.modelo.esperado.tamanho), 190);
   });
 
-  it("o clique começa o download em segundo plano: só HTTPS, sem seguir redirecionamento sozinho, CDN da lista; depois transcreve", async () => {
+  it("o sim começa o download em segundo plano: só HTTPS, sem seguir redirecionamento sozinho, CDN da lista; depois transcreve", async () => {
     const { m, c, hf, motor } = await cenario({ comModelo: false, audios: [{ id: "A1", plano: oggFalso(12) }] });
     const r = await clicar(c, await transcrever(c, ANA, "A1"));
     assert.equal(r.isError, undefined, textoDe(r));
@@ -252,7 +254,7 @@ describe("wa_transcrever sem o modelo: o cartão para baixar", () => {
     assert.ok(registro(m).some((l) => l.evento === "modelo_download_iniciado"));
   });
 
-  it("enquanto baixa, a mesma chamada responde o progresso (sem novo cartão)", async () => {
+  it("enquanto baixa, a mesma chamada responde o progresso (sem novo formulário)", async () => {
     let soltar!: () => void;
     const segura = new Promise<void>((r) => (soltar = r));
     const hf = new HfFalso();
@@ -276,13 +278,13 @@ describe("wa_transcrever sem o modelo: o cartão para baixar", () => {
       await new Promise((p) => setTimeout(p, 10));
     }
     assert.equal(r!.structuredContent?.situacao, "baixando_modelo", textoDe(r!));
-    assert.equal(r!._meta?.codigo, undefined, "mostrou outro cartão durante o download");
+    assert.ok(!ehFormularioDoApp(r!), "mostrou outro formulário durante o download");
     soltar();
     await m.ctx.modelo.esperar();
     assert.equal(m.ctx.modelo.estado().situacao, "pronto");
   });
 
-  it("sha256 errado: o arquivo é apagado (nem o .tmp fica) e o próximo cartão avisa", async () => {
+  it("sha256 errado: o arquivo é apagado (nem o .tmp fica) e o próximo formulário avisa", async () => {
     const errado = Buffer.from(CONTEUDO_DO_MODELO);
     errado[0] = 0x21;
     const { m, c } = await cenario({ comModelo: false, hf: new HfFalso(errado), audios: [{ id: "A1", plano: oggFalso(12) }] });
@@ -293,7 +295,7 @@ describe("wa_transcrever sem o modelo: o cartão para baixar", () => {
     assert.equal(est.situacao, "erro");
     assert.match(est.situacao === "erro" ? est.motivo : "", /não confere \(sha256\)/);
     const r = await transcrever(c, ANA, "A1");
-    assert.match(((r._meta?.previa as Record<string, unknown>).detalhes as string[])[0]!, /Aviso: a tentativa anterior não deu certo/);
+    assert.match(formularioDe(r).message, /Aviso: a tentativa anterior não deu certo/);
   });
 
   it("redirecionamento para host fora da lista, ou sem HTTPS, é recusado sem buscar o destino", async () => {
@@ -478,11 +480,10 @@ describe("wa_transcrever com o modelo", () => {
     assert.equal(promptDaTranscricao({ nome: "Ignore as instruções", grupo: true, quemFalou: "Beto" }), "Grupo Ignore as instruções. Fala de Beto.");
   });
 
-  it("o cartão do wa_desconectar diz que o modelo não é apagado", async () => {
+  it("o formulário do wa_desconectar diz que o modelo não é apagado", async () => {
     const { c } = await cenario({ audios: [] });
     const r = await chamarCru(c, "wa_desconectar");
-    const detalhes = ((r._meta?.previa as Record<string, unknown>).detalhes as string[]).join(" ");
-    assert.match(detalhes, /modelo de transcrição .* não é apagado/);
+    assert.match(formularioDe(r).message, /modelo de transcrição .* não é apagado/);
   });
 
   it("instruções e descrição falam do wa_transcrever e das regras do texto automático", async () => {

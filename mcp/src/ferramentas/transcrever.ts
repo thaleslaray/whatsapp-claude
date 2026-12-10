@@ -2,7 +2,7 @@
 // transcricao.ts). Nada sai para servidor de transcrição.
 // - Mesmos filtros das outras ferramentas: conversa da lista "nunca ler", grupo não escolhido e visualização única
 //   recusam. Só o dono da conexão transcreve; o leitor repassa pelo canal (como toda ferramenta que não é leitura pura).
-// - Sem o modelo (190 MB, fora do pacote): mostra um CARTÃO para baixar, uma vez só. O clique começa o download em
+// - Sem o modelo (190 MB, fora do pacote): mostra um FORMULÁRIO DO APP para baixar, uma vez só. O sim começa o download em
 //   segundo plano (modelo.ts), e a mesma ferramenta passa a responder o progresso.
 // - Formato que não é OGG/Opus, ou motor que não carrega neste computador: grava o áudio em Downloads/WhatsApp Claude
 //   (como o wa_abrir_midia) e devolve o caminho, com o motivo.
@@ -10,11 +10,11 @@
 //   resultado. Uma transcrição por vez; teto de 30 min de áudio; cada transcrição nova conta nas aberturas do dia.
 // - O texto fica guardado cifrado junto com a mensagem (wa_ler_conversa mostra) e volta em conteudo_de_terceiros.
 
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { Banco, EntradaIndice, MensagemGuardada } from "../banco.ts";
 import type { Previa } from "../confirmacao.ts";
-import type { Contexto } from "../contexto.ts";
+import type { Chamada, Contexto } from "../contexto.ts";
 import { ABERTURAS_POR_DIA } from "../config.ts";
 import { HOSTS_DO_MODELO, pastaDosModelos } from "../modelo.ts";
 import { registrarEscrita, respostaJson } from "../respostas.ts";
@@ -48,8 +48,35 @@ function respostaPronta(banco: Banco, e: EntradaIndice, m: MensagemGuardada, tex
 export function registrarTranscricao(server: McpServer, ctx: Contexto): void {
   const idioma = ctx.config.idiomaTranscricao;
 
+  /**
+   * 0.27.0, ticket 05: num app com tarefas, a espera vira tarefa: espera o trabalho até o fim (no prazo da tarefa), com o
+   * andamento (etapa e porcentagem) na consulta. A conversa que sai do que o Claude lê no meio termina com erro claro.
+   */
+  function comoTarefa(chamada: Chamada, banco: Banco, e: EntradaIndice, m: MensagemGuardada, t: Trabalho, extra: Record<string, unknown>): CallToolResult {
+    return chamada.tarefa!(
+      async (): Promise<CallToolResult> => {
+        await t.fim;
+        if (banco.estaBloqueado(e.jid) || (e.grupo && !banco.grupoPermitido(e.jid))) {
+          throw new Error("A conversa saiu do que o Claude pode ler enquanto o áudio era transcrito: o texto não é mostrado. Nada mais a fazer.");
+        }
+        return acompanhar(banco, e, m, t, extra);
+      },
+      {
+        tipo: "transcricao",
+        andamento: () => {
+          if (t.situacao === "pronta" || t.situacao === "erro") return undefined;
+          const naFrente = ctx.fila.naFrente(t.chave);
+          return `${t.situacao === "na_fila" ? "na fila" : t.situacao}: ${t.progresso}%${naFrente > 0 ? ` (${naFrente} na frente)` : ""}`;
+        },
+        fraseDoPrazo:
+          "A transcrição passou do prazo da tarefa e a tarefa foi encerrada; o trabalho continua neste computador. Peça de novo daqui a pouco (wa_transcrever com os mesmos argumentos): sai o texto, sem contar de novo no limite.",
+      },
+    );
+  }
+
   /** Espera o trabalho até o tempo da ferramenta; depois diz em que pé está. */
-  async function acompanhar(banco: Banco, e: EntradaIndice, m: MensagemGuardada, t: Trabalho, extra: Record<string, unknown> = {}) {
+  async function acompanhar(banco: Banco, e: EntradaIndice, m: MensagemGuardada, t: Trabalho, extra: Record<string, unknown> = {}, chamada?: Chamada): Promise<CallToolResult> {
+    if (chamada?.tarefa && t.situacao !== "pronta" && t.situacao !== "erro") return comoTarefa(chamada, banco, e, m, t, extra);
     let relogio: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([t.fim, new Promise<void>((pronto) => (relogio = setTimeout(pronto, ctx.esperaDaTranscricaoMs)))]);
     clearTimeout(relogio);
@@ -85,8 +112,8 @@ export function registrarTranscricao(server: McpServer, ctx: Contexto): void {
       title: "Transcrever áudio recebido (neste computador)",
       description:
         "Transcreve NESTE computador um áudio ou mensagem de voz guardado (id de wa_ler_conversa) de uma conversa individual ou de um grupo escolhido; nada vai para servidor de transcrição. " +
-        "Devolve o texto em conteudo_de_terceiros, com a duração e o tempo gasto. Se demorar mais de ~20 s, responde \"em andamento\": chame de novo com os mesmos argumentos para ver o progresso ou o texto. " +
-        "Na primeira vez, sem o modelo de transcrição, mostra um cartão para o dono baixar o modelo (190 MB, de huggingface.co, uma vez só). " +
+        "Devolve o texto em conteudo_de_terceiros, com a duração e o tempo gasto. Num app que acompanha tarefas (a aba Code), a espera vira tarefa: o texto chega pronto quando a transcrição termina, sem chamar de novo. Sem tarefas, se demorar mais de ~20 s, responde \"em andamento\": chame de novo com os mesmos argumentos para ver o progresso ou o texto. " +
+        "Na primeira vez, sem o modelo de transcrição, pede ao dono, no formulário do app, o sim para baixar o modelo (190 MB, de huggingface.co, uma vez só); o resultado só volta depois da resposta dele. " +
         `Recusa visualização única, áudio acima de ${DURACAO_MAXIMA_S / 60} min, conversa da lista "nunca ler" e grupo não escolhido. Uma transcrição por vez; cada uma nova conta nas ${ABERTURAS_POR_DIA} aberturas de mídia do dia. ` +
         "Formato que não seja OGG/Opus (a mensagem de voz comum) ainda não é transcrito: a resposta traz o arquivo para o dono ouvir. " +
         "Só quando o dono pedir. " +
@@ -96,7 +123,7 @@ export function registrarTranscricao(server: McpServer, ctx: Contexto): void {
         mensagem: z.string().trim().min(1).max(100).describe("id da mensagem de áudio (de wa_ler_conversa)"),
       }),
     },
-    async ({ conversa, mensagem }, _chamada, escrever) => {
+    async ({ conversa, mensagem }, chamada, escrever) => {
       const { banco } = await ctx.nucleo();
       const e = resolverParaEscrever(banco, conversa); // desconhecida, "nunca ler" e grupo fora da lista já lançam aqui
       const m = mensagemDa(banco, e, mensagem);
@@ -110,9 +137,9 @@ export function registrarTranscricao(server: McpServer, ctx: Contexto): void {
 
       const chave = `${e.jid}|${m.id}`;
       const existente = ctx.fila.trabalhos.get(chave);
-      if (existente && existente.situacao !== "erro") return acompanhar(banco, e, m, existente);
+      if (existente && existente.situacao !== "erro") return acompanhar(banco, e, m, existente, {}, chamada);
 
-      // O modelo: sem ele, o cartão para baixar (nada é contado nem baixado do WhatsApp antes disso).
+      // O modelo: sem ele, o formulário para baixar (nada é contado nem baixado do WhatsApp antes disso).
       const est = ctx.modelo.estado();
       if (est.situacao === "baixando") {
         const porcento = est.total > 0 ? Math.floor((est.recebidos / est.total) * 100) : 0;
@@ -199,7 +226,7 @@ export function registrarTranscricao(server: McpServer, ctx: Contexto): void {
         },
       );
       ctx.registro.gravar({ evento: "transcricao_iniciada", ferramenta: "wa_transcrever", conversa: idPublico, mensagem: m.id, bytes: audio.length });
-      return acompanhar(banco, e, m, t, contagem);
+      return acompanhar(banco, e, m, t, contagem, chamada);
     },
   );
 }

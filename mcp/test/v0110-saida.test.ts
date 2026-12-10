@@ -58,8 +58,11 @@ function subir(extra: Record<string, string> = {}) {
 }
 
 describe("0.11.0: o servidor de verdade (stdio)", () => {
-  it("protocolo moderno: stdout quebrado (EPIPE) fecha o transporte e a cópia SAI com rastro (antes ficava no ar sem cliente)", async () => {
-    const s = subir({ WA_PROTOCOLO: "moderno" });
+  // 0.27.0: as duas eras são o padrão (o caminho do serveStdio); `WA_PROTOCOLO=2025` é o caminho de uma era só. A
+  // proteção vale nos dois.
+  for (const [nome, env] of [["as duas eras (padrão)", {}], ["só a de 2025 (WA_PROTOCOLO=2025)", { WA_PROTOCOLO: "2025" }]] as const)
+  it(`${nome}: stdout quebrado (EPIPE) fecha o transporte e a cópia SAI com rastro (antes ficava no ar sem cliente)`, async () => {
+    const s = subir(env);
     await s.pronto;
     s.filho.stdout!.destroy();
     s.filho.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } })}\n`);

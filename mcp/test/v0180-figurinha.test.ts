@@ -12,8 +12,7 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { FIGURINHA_ANIMADA_MAXIMA_BYTES, FIGURINHA_PARADA_MAXIMA_BYTES, lerWebp, tipoParaEnviar, validarFigurinha } from "../src/midia.ts";
 import { INSTRUCOES } from "../src/servidor.ts";
-import { arquivoParaMostrar } from "../ui/edicao.js";
-import { ANA, assentar, chamar, chamarCru, clicar, confirmarPeloChat, conectar, conectarCliente, ligarEnvio, montar, pn, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
+import { ANA, assentar, chamar, chamarCru, clicar, conectar, conectarCliente, confirmarPeloChat, formularioDe, ligarEnvio, montar, pn, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
 import { msg, type SocketFalso } from "./socket-falso.ts";
 
 // ---- WebP montado à mão ----
@@ -180,7 +179,7 @@ describe("0.18.0: wa_enviar_arquivo com `figurinha`", () => {
     const { s, c, m } = await cenario();
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: arquivo(m, "f.webp", PARADA) });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.match(arquivoParaMostrar(previa._meta!.previa)!.tipo, /^imagem/);
+    assert.match(formularioDe(previa).message, /\nTipo: imagem/);
     const r = await clicar(c, previa, "");
     assert.equal(r.isError, undefined, textoDe(r));
     const conteudo = envios(s)[0]!.args[1] as Obj;
@@ -188,21 +187,19 @@ describe("0.18.0: wa_enviar_arquivo com `figurinha`", () => {
     assert.equal(conteudo.sticker, undefined);
   });
 
-  it("figurinha parada: cartão diz 'figurinha', sem legenda editável e com a própria figurinha; envia como sticker só depois do clique", async () => {
+  it("figurinha parada: o formulário diz 'figurinha', sem legenda editável (só a caixa); envia como sticker só depois do sim", async () => {
     const { s, c, m } = await cenario();
     const caminho = arquivo(m, "gato.webp", PARADA);
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: caminho, figurinha: true });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    const p = previa._meta!.previa as Obj;
-    const arq = arquivoParaMostrar(p)!;
-    assert.match(arq.tipo, /^figurinha \(/);
-    assert.ok(!/animada/.test(arq.tipo));
-    assert.match(arq.tamanho, /bytes/);
-    assert.match(arq.caminho, /gato\.webp$/);
-    assert.equal(arq.imagem, `data:image/webp;base64,${PARADA.toString("base64")}`, "o dono vê a figurinha no cartão");
-    assert.equal("texto" in p, false, "figurinha não tem legenda: nada de campo editável");
-    assert.equal("texto_editavel" in p, false);
-    assert.equal(envios(s).length, 0, "nada sem o clique");
+    const f = formularioDe(previa);
+    assert.match(f.message, /\nTipo: figurinha \(/);
+    assert.doesNotMatch(f.message, /animada/);
+    assert.match(f.message, /\nTamanho: [^\n]*bytes/);
+    assert.match(f.message, /\nCaminho: [^\n]*gato\.webp\n/);
+    assert.deepEqual(Object.keys(f.requestedSchema.properties), ["confirmo"], "figurinha não tem legenda: nada de campo editável");
+    assert.equal(f.requestedSchema.properties.confirmo!.default, true, "aceitar já confirma");
+    assert.equal(envios(s).length, 0, "nada sem o sim");
 
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
@@ -228,11 +225,11 @@ describe("0.18.0: wa_enviar_arquivo com `figurinha`", () => {
     assert.equal((await m.ctx.nucleo()).banco.enviosDoDia(Date.now()), 1, "conta no limite diário");
   });
 
-  it("figurinha animada: detectada, o cartão diz 'figurinha animada' e o sticker sai com isAnimated", async () => {
+  it("figurinha animada: detectada, o formulário diz 'figurinha animada' e o sticker sai com isAnimated", async () => {
     const { s, c, m } = await cenario();
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: arquivo(m, "danca.webp", ANIMADA), figurinha: true });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.match(arquivoParaMostrar(previa._meta!.previa)!.tipo, /^figurinha animada/);
+    assert.match(formularioDe(previa).message, /\nTipo: figurinha animada/);
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     const conteudo = envios(s)[0]!.args[1] as Obj;
@@ -250,7 +247,7 @@ describe("0.18.0: wa_enviar_arquivo com `figurinha`", () => {
     assert.deepEqual((envios(s)[0]!.args[1] as Obj).sticker, PARADA_COM_PERDA);
   });
 
-  it("recusas antes do cartão: tamanho errado, acima do teto, não WebP, legenda, com voz e com documento; nada preparado, nada enviado", async () => {
+  it("recusas antes do formulário: tamanho errado, acima do teto, não WebP, legenda, com voz e com documento; nada preparado, nada enviado", async () => {
     const { s, c, m } = await cenario();
     const grandeParada = riff(vp8l(512, 512, 120 * 1024));
     const grandeAnimada = riff(vp8x(512, 512, 0x02), anim(), anmf(512, 512, 520 * 1024));

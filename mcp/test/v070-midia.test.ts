@@ -20,27 +20,7 @@ import {
   tipoParaEnviar,
 } from "../src/midia.ts";
 import { INSTRUCOES } from "../src/servidor.ts";
-import { arquivoParaMostrar, podeEnviar, rotuloDoTextoEditavel } from "../ui/edicao.js";
-import { codigoDeConversa, codigoEditado } from "../ui/edicao.js";
-import {
-  ANA,
-  assentar,
-  BETO,
-  chamarCru,
-  clicar,
-  conectar,
-  conectarCliente,
-  GRUPO,
-  ligarEnvio,
-  montar,
-  OUTRO_GRUPO,
-  pedidoDa,
-  pn,
-  textoDe,
-  type Montagem,
-  type OpcoesMontagem,
-  type Resultado,
-} from "./ajuda.ts";
+import { ANA, assentar, BETO, chamarCru, clicar, conectar, conectarCliente, formularioDe, GRUPO, ligarEnvio, montar, OUTRO_GRUPO, pedidoDa, pn, textoDe, type Montagem, type OpcoesMontagem, type Resultado } from "./ajuda.ts";
 import { msg, type SocketFalso } from "./socket-falso.ts";
 
 type Cliente = Awaited<ReturnType<typeof conectarCliente>>["cliente"];
@@ -389,22 +369,19 @@ describe("enviar arquivo (wa_enviar_arquivo)", () => {
     return p;
   }
 
-  it("cartão com para quem, nome, tipo, tamanho e o CAMINHO REAL (link resolvido); legenda editável presa ao código; envia o mesmo conteúdo", async () => {
+  it("formulário com para quem, nome, tipo, tamanho e o CAMINHO REAL (link resolvido); legenda editável no campo; envia o mesmo conteúdo", async () => {
     const { m, s, c } = await cenario({ ligar: true });
     const real = arquivoTemp(m, "relatorio.pdf", Buffer.from("%PDF-1.4 conteudo"));
     const atalho = join(m.dir, "atalho.pdf");
     symlinkSync(real, atalho);
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: atalho, legenda: "segue" });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    const p = previa._meta!.previa as Record<string, unknown>;
-    assert.equal(p.tipo, "arquivo");
-    const arq = arquivoParaMostrar(p)!;
-    assert.equal(arq.nome, "relatorio.pdf");
-    assert.match(arq.tipo, /documento/);
-    assert.match(arq.tamanho, /bytes|KB/);
-    assert.equal(arq.caminho, (await import("node:fs")).realpathSync(real), "o caminho real, não o do atalho");
-    assert.equal(p.texto, "segue");
-    assert.equal(envios(s).length, 0, "nada sem o clique");
+    const f = formularioDe(previa);
+    assert.match(f.message, /^Enviar arquivo no WhatsApp/);
+    assert.match(f.message, /Arquivo: relatorio\.pdf\nTipo: documento[^\n]*\nTamanho: [^\n]*(bytes|KB)/);
+    assert.ok(f.message.includes(`Caminho: ${(await import("node:fs")).realpathSync(real)}`), "o caminho real, não o do atalho");
+    assert.equal(f.requestedSchema.properties.texto!.default, "segue");
+    assert.equal(envios(s).length, 0, "nada sem o sim");
     const r = await clicar(c, previa, "segue o relatório");
     assert.equal(r.isError, undefined, textoDe(r));
     assert.equal(envios(s).length, 1);
@@ -416,27 +393,26 @@ describe("enviar arquivo (wa_enviar_arquivo)", () => {
     assert.equal((await m.ctx.nucleo()).banco.enviosDoDia(Date.now()), 1, "conta no limite diário");
   });
 
-  it("legenda vazia vale (o cartão deixa enviar sem legenda) e imagem vai como imagem", async () => {
+  it("legenda vazia vale (o formulário deixa enviar sem legenda) e imagem vai como imagem", async () => {
     const { m, s, c } = await cenario({ ligar: true });
     const p = arquivoTemp(m, "foto.png", PNG_1x1);
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: p });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.equal((previa._meta!.previa as Record<string, unknown>).texto, "");
-    const { id, codigo } = pedidoDa(previa);
-    // Pelo chat (0.16.0): o código de conversa preso ao texto (vazio).
-    const r = await chamarCru(c, "wa_confirmar", { id, codigo: codigoEditado(codigoDeConversa(codigo), ""), texto: "" });
+    const campo = formularioDe(previa).requestedSchema.properties.texto!;
+    assert.equal(campo.default, "");
+    assert.equal(campo.minLength, undefined, "a legenda pode ficar vazia");
+    const r = await clicar(c, previa, "");
     assert.equal(r.isError, undefined, textoDe(r));
     const conteudo = envios(s)[0]!.args[1] as Record<string, unknown>;
     assert.deepEqual(conteudo.image, PNG_1x1);
     assert.equal(conteudo.caption, undefined);
   });
 
-  it("foto sai com miniatura gerada depois do clique (JPEG em base64, com largura e altura); o cartão mostra a própria foto", async () => {
+  it("foto sai com miniatura gerada depois do sim (JPEG em base64, com largura e altura); o formulário não leva a foto (0.27.0)", async () => {
     const { m, s, c } = await cenario({ ligar: true });
     const p = arquivoTemp(m, "foto.png", PNG_1x1);
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: p });
-    const arq = arquivoParaMostrar(previa._meta!.previa)!;
-    assert.equal(arq.imagem, `data:image/png;base64,${PNG_1x1.toString("base64")}`, "a foto no cartão (o navegador do cartão desenha; nada é decodificado aqui antes do clique)");
+    assert.ok(!JSON.stringify(previa).includes(PNG_1x1.toString("base64")), "sem a foto no formulário");
     const r = await clicar(c, previa, "");
     assert.equal(r.isError, undefined, textoDe(r));
     const conteudo = envios(s)[0]!.args[1] as Record<string, unknown>;
@@ -462,7 +438,7 @@ describe("enviar arquivo (wa_enviar_arquivo)", () => {
     assert.match(String(resultado.frase), /sem miniatura/);
   });
 
-  it("o gerador de miniatura só é usado no envio do dono, depois do clique (nunca com mídia recebida)", () => {
+  it("o gerador de miniatura só é usado no envio do dono, depois do sim (nunca com mídia recebida)", () => {
     const fontes = readdirSync(new URL("../src", import.meta.url), { recursive: true }).map(String).filter((f) => f.endsWith(".ts"));
     const usam = fontes.filter((f) => /miniatura\.ts["']/.test(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")));
     assert.deepEqual(usam, ["ferramentas/midia.ts"]);
@@ -491,7 +467,7 @@ describe("enviar arquivo (wa_enviar_arquivo)", () => {
     const p = arquivoTemp(m, "a.txt", Buffer.from("oi"));
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: GRUPO, arquivo: p });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.match(String((previa._meta!.previa as Record<string, unknown>).destaque), /ENVIO PARA GRUPO: 12 participantes/);
+    assert.match(formularioDe(previa).message, /ENVIO PARA GRUPO: 12 participantes/);
   });
 
   it("recusa antes da prévia: envio desligado, número novo, caminho relativo, inexistente, pasta, vazio, grande demais, pasta de dados e segredos", async () => {
@@ -522,7 +498,7 @@ describe("enviar arquivo (wa_enviar_arquivo)", () => {
     }
   });
 
-  it("arquivo que mudou depois da prévia: o clique não envia", async () => {
+  it("arquivo que mudou depois da prévia: o sim não envia", async () => {
     const { m, s, c } = await cenario({ ligar: true });
     const p = arquivoTemp(m, "a.txt", Buffer.from("versão 1"));
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: p });
@@ -535,14 +511,7 @@ describe("enviar arquivo (wa_enviar_arquivo)", () => {
   });
 });
 
-describe("cartão, instruções e desconectar", () => {
-  it("o cartão do arquivo: legenda pode ficar vazia; rótulo próprio", () => {
-    assert.equal(podeEnviar("", 4096, "caracteres", true), true);
-    assert.equal(podeEnviar("", 4096, "caracteres"), false, "nos outros pedidos, texto vazio não envia");
-    assert.match(rotuloDoTextoEditavel("arquivo"), /Legenda/);
-    assert.equal(arquivoParaMostrar({}), null);
-  });
-
+describe("instruções e desconectar", () => {
   it("instruções falam das duas ferramentas e de que os arquivos abertos ficam sem cifra", () => {
     assert.match(INSTRUCOES, /wa_abrir_midia/);
     assert.match(INSTRUCOES, /wa_enviar_arquivo/);
@@ -550,10 +519,10 @@ describe("cartão, instruções e desconectar", () => {
     assert.ok(!/ver ou baixar fotos/.test(INSTRUCOES), "não diz mais que não dá para ver mídia");
   });
 
-  it("o cartão do wa_desconectar avisa que os arquivos abertos não são apagados", async () => {
+  it("o formulário do wa_desconectar avisa que os arquivos abertos não são apagados", async () => {
     const { c } = await cenario();
     const r = await chamarCru(c, "wa_desconectar");
-    const p = r._meta!.previa as { detalhes: string[] };
-    assert.ok(p.detalhes.some((d) => /Downloads/.test(d) && /não (são|é) apagad/.test(d)), JSON.stringify(p.detalhes));
+    const linhas = formularioDe(r).message.split("\n");
+    assert.ok(linhas.some((d) => /Downloads/.test(d) && /não (são|é) apagad/.test(d)), linhas.join("\n"));
   });
 });

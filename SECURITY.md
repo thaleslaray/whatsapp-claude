@@ -10,9 +10,9 @@ Diga o que acontece, como reproduzir e qual versão você usa. A versão aparece
 
 ## O que conta como falha
 
-- O Claude enviar, editar, apagar, começar conversa ou ligar o envio sem o clique no cartão.
+- O Claude enviar, editar, apagar, começar conversa ou ligar o envio sem o sim do dono no formulário do app (desde a 0.27.0; no pareamento, sem o clique no cartão).
 - O Claude ler grupo que você não escolheu, ou conversa da lista "nunca ler".
-- Ampliar o que o Claude lê (escolher grupo, tirar alguém da lista "nunca ler") sem o seu clique.
+- Ampliar o que o Claude lê (escolher grupo, tirar alguém da lista "nunca ler") sem o seu sim no formulário.
 - Mensagem, conversa, QR, chave ou sessão aparecerem em log, arquivo sem cifra fora de `Downloads/WhatsApp Claude`, endereço ou mensagem de erro.
 - Texto de terceiro (mensagem, nome, nome de grupo, nome de arquivo, texto dentro de foto) conseguir dar ordem ao Claude.
 - Enviar arquivo de fora das pastas permitidas, ou arquivo de segredo (chave, `.env`, credencial, dado de navegador).

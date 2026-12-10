@@ -1,8 +1,9 @@
 // Saída segura do processo. Importado PRIMEIRO pelo stdio.ts, antes de qualquer módulo que carregue a Baileys.
 //
-// stdout é o canal JSON-RPC do MCP. A libsignal (dependência da Baileys) escreve direto no console, inclusive com
-// objetos de sessão inteiros e chaves em Buffer (node_modules/libsignal/src/session_record.js:273,
-// `console.info("Closing session:", session)`, e outros). Por isso, ao importar este módulo:
+// stdout é o canal JSON-RPC do MCP. A libsignal (dependência da Baileys) escreve direto no console; até a 6.0.0, com
+// objetos de sessão inteiros e chaves em Buffer (session_record.js:273, `console.info("Closing session:", session)`, e
+// outros). A 6.0.1 (0.26.3, GHSA-26m9) passou a escrever só a frase, mas continua escrevendo no stdout (console.info). O
+// filtro fica, como defesa a mais. Por isso, ao importar este módulo:
 // - console.log/info/debug (e trace, dir, table...) viram no-op: nada vai para o stdout;
 // - console.warn/error vão para o stderr só com a primeira linha de TEXTO (argumentos que não são texto, como
 //   objetos, Buffers e erros com pilha, ficam de fora), limpa de segredos e números (`limpar`) e cortada em 300.

@@ -112,4 +112,4 @@ Depois, rode este bloco inteiro numa chamada só. Ele baixa o pacote da skill da
 6. No celular, abra **WhatsApp > Configurações > Aparelhos conectados > Conectar um aparelho** e leia o QR do cartão. O QR muda sozinho a cada 60 s.
 7. Para usar as rotinas, comece uma conversa nova e peça "olha meu WhatsApp", ou digite `/rotinas-whatsapp`. Se a skill não aparecer, feche o Claude Desktop com Cmd+Q, abra de novo e tente numa conversa nova.
 
-O envio de mensagens começa **desligado**. Nada sai sem o clique da pessoa no cartão.
+O envio de mensagens começa **desligado**. Nada sai sem o sim da pessoa no formulário do Claude Desktop (aba Code; desde a 0.27.0, no lugar do cartão).

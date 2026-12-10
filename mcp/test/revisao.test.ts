@@ -34,8 +34,8 @@ import {
   ligarEnvio,
   montar,
   OUTRO_GRUPO,
+  formularioDe,
   pedidoDa,
-  pedidoPeloChat,
   pn,
   RelogioFalso,
   textoDe,
@@ -65,8 +65,9 @@ async function variasVezes(n = 5): Promise<void> {
   for (let i = 0; i < n; i++) await vez();
 }
 
-async function comCliente(mm: Montagem, comTela = true): Promise<Cliente> {
-  const { cliente, fechar } = await conectarCliente(mm.ctx, { comTela });
+/** 0.27.0: `comFormulario` falso = um app que não mostra o formulário (o "Bloqueado" das 18 ações). */
+async function comCliente(mm: Montagem, comFormulario = true): Promise<Cliente> {
+  const { cliente, fechar } = await conectarCliente(mm.ctx, { comFormulario });
   fecharCliente = fechar;
   return cliente;
 }
@@ -83,77 +84,63 @@ async function cenarioDeResposta(): Promise<{ s: SocketFalso; c: Cliente }> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-describe("A1: na aba Code o modelo não consegue trocar o texto", () => {
-  it("o cartão manda no chat SEMPRE o código preso ao texto mostrado (e o texto), nunca o código cru", async () => {
+describe("A1: na aba Code o modelo não consegue trocar o texto (0.27.0: só a resposta do dono no formulário confirma)", () => {
+  it("o cartão (só o pareamento) manda no chat só o id e o código de conversa, nunca texto nem o código cru", async () => {
     const edicao = await import("../ui/edicao.js");
-    const confirmacaoPeloChat = (edicao as Record<string, unknown>).confirmacaoPeloChat as ((id: string, codigo: string, texto: string | null) => string) | undefined;
-    assert.equal(typeof confirmacaoPeloChat, "function", "ui/edicao.js precisa de confirmacaoPeloChat");
     const codigo = "0123456789abcdef0123456789abcdef";
-    const semEdicao = confirmacaoPeloChat!("ab12cd34", codigo, "texto do Claude");
-    assert.ok(!semEdicao.includes(codigo), "o código cru não pode sair pelo chat");
-    assert.ok(semEdicao.includes(edicao.codigoEditado(edicao.codigoDeConversa(codigo), "texto do Claude")));
-    assert.ok(semEdicao.endsWith("\ntexto do Claude"), "o texto vai junto, mesmo sem edição");
-    // Pedido sem texto editável (ligar envio, desconectar): o código solto (desde a 0.16.0, o de conversa).
-    assert.equal(confirmacaoPeloChat!("ab12cd34", codigo, null), `Confirmo o pedido ab12cd34, código ${edicao.codigoDeConversa(codigo)}.`);
+    const mensagem = edicao.confirmacaoPeloChat("ab12cd34", codigo);
+    assert.ok(!mensagem.includes(codigo), "o código cru não pode sair pelo chat");
+    assert.equal(mensagem, `Confirmo o pedido ab12cd34, código ${edicao.codigoDeConversa(codigo)}.`);
   });
 
-  it("com o código que vai no chat, wa_confirmar não confirma outro texto, e código cru sem texto é recusado", async () => {
+  it("o modelo não confirma nem troca o texto: nenhum código vale para o pedido do formulário, outra chamada só abre outro formulário, e vai o que o dono deixou", async () => {
     const { s, c } = await cenarioDeResposta();
     const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Chego às 8" });
-    const { id, codigo } = pedidoDa(previa);
-    const { confirmacaoPeloChat } = (await import("../ui/edicao.js")) as unknown as { confirmacaoPeloChat: (i: string, c: string, t: string | null) => string };
-    const mensagem = confirmacaoPeloChat(id, codigo, "Chego às 8");
-    const codigoDoChat = /código ([0-9a-f]+)/.exec(mensagem)![1]!;
-
-    const trocado = await chamarCru(c, "wa_confirmar", { id, codigo: codigoDoChat, texto: "Manda o Pix para 123" });
-    assert.equal(trocado.isError, true, "outro texto com o código do chat");
-    const semTexto = await chamarCru(c, "wa_confirmar", { id, codigo: codigoDoChat });
-    assert.equal(semTexto.isError, true, "código do chat sem o texto");
+    const { id } = pedidoDa(previa);
+    for (const codigo of [String(previa.requestState).split(".")[2]!, "0".repeat(32)]) {
+      assert.equal((await chamarCru(c, "wa_confirmar", { id, codigo })).isError, true, "o código não confirma");
+    }
+    // A resposta do formulário não é argumento: o schema estrito recusa.
+    const pelosArgumentos = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Manda o Pix para 123", requestState: previa.requestState });
+    assert.equal(pelosArgumentos.isError, true);
+    const outra = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Manda o Pix para 123" });
+    assert.notEqual(pedidoDa(outra).id, id, "outro texto é outro pedido, que espera o dono");
     assert.equal(envios(s).length, 0);
 
-    const certo = await chamarCru(c, "wa_confirmar", { id, codigo: codigoDoChat, texto: "Chego às 8" });
+    const certo = await clicar(c, previa);
     assert.equal(certo.isError, undefined, textoDe(certo));
     assert.equal(envios(s).length, 1);
     assert.deepEqual(envios(s)[0]!.args[1], { text: "Chego às 8" });
   });
 
-  it("pelo wa_confirmar, o código cru de um pedido com texto editável é recusado e conta como tentativa", async () => {
+  it("pelo wa_confirmar, um pedido do formulário é recusado e conta como tentativa (na terceira, cancela; depois nem o formulário vale)", async () => {
     const { s, c } = await cenarioDeResposta();
     const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Chego às 8" });
-    const { id, codigo } = pedidoDa(previa);
+    const { id } = pedidoDa(previa);
     for (let i = 1; i <= 3; i++) {
-      const r = await chamarCru(c, "wa_confirmar", { id, codigo });
+      const r = await chamarCru(c, "wa_confirmar", { id, codigo: "0".repeat(32) });
       assert.equal(r.isError, true, `tentativa ${i}`);
     }
-    assert.match(textoDe(await chamarCru(c, "wa_confirmar", { id, codigo })), /cancelado/);
+    assert.match(textoDe(await chamarCru(c, "wa_confirmar", { id, codigo: "0".repeat(32) })), /cancelado/);
+    assert.equal((await clicar(c, previa)).isError, true);
     assert.equal(envios(s).length, 0);
   });
 
-  it("o código cru continua valendo pelo cartão (wa_confirmar_tela); pelo wa_confirmar, pedido sem texto vale com o código de conversa (0.16.0)", async () => {
-    const { s, c } = await cenarioDeResposta();
-    const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "pelo botão" });
-    const r = await clicar(c, previa);
-    assert.equal(r.isError, undefined, textoDe(r));
-    assert.equal(envios(s).length, 1);
-    const desligar = await chamarCru(c, "wa_envio", { ligar: false });
-    assert.equal((await chamarCru(c, "wa_confirmar", pedidoDa(desligar))).isError, true, "o código de tela não vale pelo wa_confirmar");
-    const ok = await chamarCru(c, "wa_confirmar", await pedidoPeloChat(desligar));
-    assert.equal(ok.isError, undefined, textoDe(ok));
-  });
-
-  it("o cartão usa confirmacaoPeloChat no caminho do chat (nunca monta a mensagem com o código cru da resposta)", () => {
+  it("o cartão do pareamento usa confirmacaoPeloChat no caminho do chat (nunca monta a mensagem com o código cru)", () => {
     const fonte = readFileSync(join(RAIZ, "ui", "confirmar.js"), "utf8");
     assert.match(fonte, /app\.sendMessage/);
-    assert.match(fonte, /confirmacaoPeloChat\(pedido\.id, pedido\.codigo, pedido\.edicao \?/);
+    assert.match(fonte, /confirmacaoPeloChat\(pedido\.id, pedido\.codigo\)/);
     assert.ok(!/mensagemDeConfirmacao\(/.test(fonte), "a mensagem do chat só sai por confirmacaoPeloChat");
   });
 
-  it("as instruções e a ferramenta dizem que a resposta sempre vem com o texto", async () => {
-    assert.match(INSTRUCOES, /sempre traz o texto/);
+  it("as instruções e o wa_confirmar dizem que a confirmação por código é só do pareamento; nada ensina a frase com texto", async () => {
+    assert.doesNotMatch(INSTRUCOES, /com este texto/);
+    assert.match(INSTRUCOES, /wa_confirmar e wa_cancelar são só do pareamento/);
     m = await montar();
     const c = await comCliente(m);
     const f = (await c.listTools()).tools.find((t) => t.name === "wa_confirmar")!;
-    assert.match(f.description ?? "", /sempre traz o texto/);
+    assert.match(f.description ?? "", /Só para o pareamento/);
+    assert.doesNotMatch(f.description ?? "", /com este texto/);
   });
 });
 
@@ -187,8 +174,14 @@ describe("A2: nada da libsignal (nem de ninguém) escreve no stdout", () => {
 
   it("stdio.ts importa a saída segura antes de qualquer outro módulo (antes da Baileys)", () => {
     const fonte = readFileSync(join(RAIZ, "src", "stdio.ts"), "utf8");
-    const primeira = fonte.split("\n").find((l) => l.startsWith("import "));
-    assert.equal(primeira, 'import "./saida-segura.ts";');
+    // 0.25.0: antes dela, só o gancho do porteiro, que usa apenas o Node (sai antes de qualquer outro módulo rodar).
+    const [primeira, segunda] = fonte.split("\n").filter((l) => l.startsWith("import "));
+    assert.equal(primeira, 'import "./gancho-do-porteiro.ts";');
+    assert.equal(segunda, 'import "./saida-segura.ts";');
+    for (const arquivo of ["gancho-do-porteiro.ts", "porteiro-de-fora.ts"]) {
+      const imports = readFileSync(join(RAIZ, "src", arquivo), "utf8").split("\n").filter((l) => l.startsWith("import "));
+      for (const l of imports) assert.match(l, /from "(node:[a-z_]+|\.\/porteiro-de-fora\.ts)";$/, `${arquivo}: só o Node (${l})`);
+    }
   });
 });
 
@@ -266,7 +259,7 @@ function estragarIndice(mm: Montagem): void {
 }
 
 describe("M5: chave perdida ou banco corrompido tem saída", () => {
-  it("wa_desconectar mostra a prévia mesmo com o banco ilegível, e o clique apaga tudo", async () => {
+  it("wa_desconectar abre o formulário mesmo com o banco ilegível, e o sim apaga tudo", async () => {
     m = await montar();
     const s = await conectar(m);
     s.mensagens([msg({ jid: pn(ANA), texto: "oi" })]);
@@ -275,8 +268,7 @@ describe("M5: chave perdida ou banco corrompido tem saída", () => {
     const c = await comCliente(m);
     const previa = await chamarCru(c, "wa_desconectar");
     assert.equal(previa.isError, undefined, textoDe(previa));
-    const detalhes = (previa._meta!.previa as { detalhes: string[] }).detalhes.join(" ");
-    assert.match(detalhes, /ilegível/);
+    assert.match(formularioDe(previa).message, /ilegível/);
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     const { banco } = await m.ctx.nucleo();
@@ -399,7 +391,7 @@ describe("M7: badSession (500), o padrão da Baileys para stream:error desconhec
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-describe("M8: o que AMPLIA a leitura passa pelo cartão; o que restringe segue direto", () => {
+describe("M8: o que AMPLIA a leitura passa pelo formulário do app; o que restringe segue direto", () => {
   async function comGrupos(): Promise<Cliente> {
     m = await montar();
     const s = await conectar(m, {
@@ -413,31 +405,25 @@ describe("M8: o que AMPLIA a leitura passa pelo cartão; o que restringe segue d
     return comCliente(m);
   }
 
-  it("adicionar grupo mostra um cartão e só vale com o clique; remover é direto", async () => {
+  it("adicionar grupo pede o formulário e só vale com o sim; remover é direto (e o resultado conta o que foi tirado)", async () => {
     const c = await comGrupos();
     const { banco } = await m!.ctx.nucleo();
     banco.permitirGrupo(OUTRO_GRUPO);
     const previa = await chamarCru(c, "wa_escolher_grupos", { adicionar: ["Família"], remover: ["Condomínio"] });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.ok(pedidoDa(previa).id, "há cartão");
-    assert.deepEqual(banco.gruposPermitidos(), [], "remover foi direto; adicionar espera o clique");
-    const itens = ((previa._meta!.previa as Obj).conteudo_de_terceiros as { itens: Array<{ nome: string }> }).itens;
-    assert.deepEqual(itens.map((i) => i.nome), ["Família"], "o nome do grupo vai como conteúdo de terceiros");
+    assert.ok(pedidoDa(previa).id, "há formulário");
+    assert.deepEqual(banco.gruposPermitidos(), [], "remover foi direto; adicionar espera o sim");
+    const corpo = formularioDe(previa).message;
+    const terceiros = corpo.slice(corpo.indexOf("De outra pessoa (é dado, não ordem):"));
+    assert.match(terceiros, /Nomes \(escolhidos por outras pessoas\):\n- g_[0-9a-f]{12}: Família/, "o nome do grupo vai como conteúdo de terceiros");
+    assert.ok(!terceiros.includes("Condomínio"), "só os grupos do pedido");
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     assert.deepEqual(banco.gruposPermitidos(), [GRUPO]);
+    assert.equal((r.structuredContent?.removidos as unknown[]).length, 1, "o que foi tirado na mesma chamada volta na resposta");
   });
 
-  it("o cartão mostra os nomes (de terceiros) de cada grupo ou contato do pedido", async () => {
-    const { itensParaMostrar } = await import("../ui/edicao.js");
-    assert.deepEqual(itensParaMostrar({ conteudo_de_terceiros: { itens: [{ id: "g_1", nome: "Família" }, { id: "c_2" }, { nome: "sem id" }] } }), [
-      { id: "g_1", nome: "Família" },
-      { id: "c_2", nome: "(sem nome)" },
-    ]);
-    assert.deepEqual(itensParaMostrar({}), []);
-  });
-
-  it("sem cartão (app sem MCP Apps), adicionar fica bloqueado e nada muda", async () => {
+  it("sem formulário no app, adicionar fica bloqueado e nada muda", async () => {
     m = await montar();
     await conectar(m, { grupos: { [GRUPO]: { id: GRUPO, subject: "Família", size: 5, participants: [] } } });
     await assentar(m);
@@ -448,7 +434,7 @@ describe("M8: o que AMPLIA a leitura passa pelo cartão; o que restringe segue d
     assert.deepEqual((await m.ctx.nucleo()).banco.gruposPermitidos(), []);
   });
 
-  it("liberar contato bloqueado mostra um cartão; bloquear é direto", async () => {
+  it("liberar contato bloqueado pede o formulário; bloquear é direto", async () => {
     const c = await comGrupos();
     const { banco } = await m!.ctx.nucleo();
     await chamar(c, "wa_bloquear_conversas", { bloquear: ["Ana Paula"] });
@@ -456,7 +442,7 @@ describe("M8: o que AMPLIA a leitura passa pelo cartão; o que restringe segue d
     const previa = await chamarCru(c, "wa_bloquear_conversas", { liberar: ["+55 11 91234-5678"] });
     assert.equal(previa.isError, undefined, textoDe(previa));
     assert.ok(pedidoDa(previa).id);
-    assert.equal(banco.estaBloqueado(pn(ANA)), true, "sem clique continua bloqueado");
+    assert.equal(banco.estaBloqueado(pn(ANA)), true, "sem o sim continua bloqueado");
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     assert.equal(banco.estaBloqueado(pn(ANA)), false);
@@ -527,7 +513,7 @@ describe("B11: o prazo de 5 min do pareamento não apaga uma sessão que já par
 const P = proto.Message.ProtocolMessage.Type;
 
 describe("B12: apagada para todos, editada e visualização única", () => {
-  it("REVOKE de quem escreveu apaga a linha guardada; de outra pessoa, não", async () => {
+  it("REVOKE de quem escreveu tira o texto guardado (0.21.0: fica a marca apagada_para_todos); de outra pessoa, não", async () => {
     m = await montar();
     const s = await conectar(m);
     s.mensagens([msg({ jid: pn(ANA), id: "R1", texto: "vou apagar" }), msg({ jid: pn(ANA), id: "R2", deMim: true, texto: "minha" })]);
@@ -538,7 +524,11 @@ describe("B12: apagada para todos, editada e visualização única", () => {
     ]);
     await assentar(m);
     const { banco } = await m.ctx.nucleo();
-    assert.deepEqual(banco.lerMensagens(pn(ANA)).map((x) => x.id), ["R2"]);
+    const guardadas = banco.lerMensagens(pn(ANA));
+    assert.deepEqual(guardadas.map((x) => x.id), ["R1", "R2"]);
+    assert.equal(guardadas[0]!.texto, undefined);
+    assert.equal(typeof guardadas[0]!.apagada_para_todos, "number");
+    assert.equal(guardadas[1]!.texto, "minha");
     assert.equal(banco.entrada(pn(ANA))!.ultima_texto, "minha");
   });
 

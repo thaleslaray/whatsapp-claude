@@ -21,8 +21,14 @@ export function fraseDeFeito(tipo, resultado) {
     const ligado = resultado && resultado.envio_ligado === true;
     return ligado ? "O envio já está ligado." : "O envio já está desligado.";
   }
+  if (tipo === "robo") return resultado && resultado.robo_ligado === true ? "O robô já está ligado." : "O robô já está desligado.";
+  if (tipo === "agenda") return "Esta agenda já foi salva.";
+  if (tipo === "ficha") return "Esta ficha já foi salva.";
+  if (tipo === "atender") return "Esta mudança no atendente já foi feita.";
+  if (tipo === "sala") return "Esta mudança na sala de pedidos já foi feita.";
   if (tipo === "desconectar") return "O WhatsApp já foi desconectado deste computador.";
   if (tipo === "listas") return "A mudança na lista já foi feita.";
+  if (tipo === "enquete") return "Esta enquete já foi enviada.";
   if (tipo === "responder_lote") return resultado && typeof resultado.frase === "string" ? resultado.frase : "Estas respostas já foram enviadas.";
   return "Esta resposta já foi enviada.";
 }

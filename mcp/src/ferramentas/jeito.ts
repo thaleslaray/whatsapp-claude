@@ -1,6 +1,6 @@
 // 0.12.0: o modo de aprendizado: wa_meu_jeito, wa_exemplos_do_meu_jeito, wa_edicoes_dos_rascunhos e wa_aprender.
 // O servidor aprende o jeito do dono escrever sem ele ter de descrever: mede por código (jeito.ts) as mensagens dele e
-// o que ele muda nos cartões, guarda cifrado (banco.ts, jeito.enc) e entrega ao modelo, na hora de redigir, os números
+// o que ele muda no formulário antes de enviar, guarda cifrado (banco.ts, jeito.enc) e entrega ao modelo, na hora de redigir, os números
 // (como teto, não meta), exemplos reais de FORMA e as regras que o dono aceitou. Quem redige é o modelo.
 // Regras que a pesquisa deixou:
 // - exemplo real funciona melhor que descrição (5 a 8 bastam); regra concreta e medida funciona, "escreva como eu" não;
@@ -18,7 +18,8 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { dataIso } from "../apresentacao.ts";
 import type { Banco, EntradaIndice, MensagemGuardada, PedidoDeAprendizado } from "../banco.ts";
-import type { Contexto } from "../contexto.ts";
+import { tokenDoTurno } from "../config.ts";
+import type { Chamada, Contexto } from "../contexto.ts";
 import {
   AMOSTRA_MINIMA,
   amostraVazia,
@@ -210,6 +211,37 @@ const IdDeRegra = z.string().regex(/^r_[0-9a-f]{8}$/);
 const IdDeEdicao = z.string().regex(/^e_[0-9a-f]{8}$/);
 const Escopo = z.enum(["geral", "tipo", "conversa"]).describe("geral, tipo (com `tipo`) ou conversa (com `conversa`)");
 
+/** 0.26.0: recusa das de jeito num turno com escopo que pede outra conversa ou um tipo. */
+export const JEITO_SO_DA_CONVERSA_DO_TURNO = "Neste turno, o jeito é só o da conversa que o turno atende: chame sem `conversa` (ou com a própria) e sem `tipo`. Nada foi lido.";
+/** 0.26.0: a cópia de um turno respondendo sozinha (sem o canal até a cópia dona) não sabe qual é o turno: não lê o jeito. */
+export const JEITO_SEM_A_COPIA_DONA = "As ferramentas de jeito, num turno do robô, só respondem pela cópia dona da conexão (que sabe qual é o turno). Siga sem elas.";
+
+/**
+ * 0.26.0, ticket 01: as de jeito entraram no conjunto fechado do atendente e do leitor de grupos (e do leitor do dono). Elas aceitam
+ * qualquer conversa; num turno com escopo (atendente, sala, leitor de grupos, conferido pelo token do turno) o servidor as fixa na conversa
+ * do turno: sem `conversa`, vale a do turno; outra conversa ou `tipo` são recusados (com frase genérica, sem nome de outra conversa).
+ * Devolve a entrada fixada, ou undefined (livre: o dono no Desktop, o leitor do dono). A cópia de um turno respondendo localmente
+ * (canal caído) não sabe qual é o turno: recusa.
+ */
+export function entradaFixadaDoJeito(ctx: Contexto, banco: Banco, chamada: Chamada, pedido: { conversa?: string | undefined; tipo?: string | undefined }): EntradaIndice | undefined {
+  if (!chamada.viaCanal && tokenDoTurno() !== undefined) throw new Error(JEITO_SEM_A_COPIA_DONA);
+  const escopo = ctx.robo.escopoDoChamador(chamada.tokenDoTurno);
+  if (!escopo) return undefined;
+  if (escopo.conversa === undefined || pedido.tipo !== undefined) throw new Error(JEITO_SO_DA_CONVERSA_DO_TURNO);
+  if (pedido.conversa !== undefined) {
+    let pedida: string | undefined;
+    try {
+      pedida = banco.resolver(pedido.conversa).jid;
+    } catch {
+      pedida = undefined;
+    }
+    if (pedida !== escopo.conversa) throw new Error(JEITO_SO_DA_CONVERSA_DO_TURNO);
+  }
+  const e = banco.entrada(escopo.conversa);
+  if (!e) throw new Error("A conversa deste turno ainda não tem mensagens guardadas: sem jeito medido. Redija curto e simples.");
+  return e;
+}
+
 /**
  * Uma fonte de exemplos: a conversa pedida, as individuais do mesmo tipo, os grupos do mesmo tipo, outro grupo
  * escolhido ou as individuais em geral (0.13.0: grupo entra como fonte).
@@ -273,8 +305,9 @@ export function registrarJeito(server: McpServer, ctx: Contexto): void {
         })
         .refine((v) => v.conversa === undefined || v.tipo === undefined, { message: "Passe `conversa` ou `tipo`, não os dois." }),
     },
-    async ({ conversa, tipo, tipo_de_mensagem: tm }) => {
+    async ({ conversa, tipo, tipo_de_mensagem: tm }, chamada) => {
       const { banco } = await ctx.nucleo();
+      const fixada = entradaFixadaDoJeito(ctx, banco, chamada, { conversa, tipo });
       if (!banco.aprendizadoLigado()) return respostaJson({ ligado: false, para_o_claude: FRASE_DO_DESLIGADO });
       const agora = ctx.agora();
       const tipos = banco.tiposDasConversas();
@@ -302,8 +335,8 @@ export function registrarJeito(server: McpServer, ctx: Contexto): void {
       };
       const sobreOTipo = tm ? ` Os perfis são só das rajadas do tipo \`${tm}\`.` : " `por_tipo_de_mensagem` separa resposta, aviso, pergunta, confirmação e outra: para redigir RESPOSTA, valem os números de `por_tipo_de_mensagem.resposta`.";
 
-      if (conversa !== undefined) {
-        const e = banco.resolver(conversa);
+      if (conversa !== undefined || fixada !== undefined) {
+        const e = fixada ?? banco.resolver(conversa!);
         const dados = ctx.jeito.daConversa(banco, e.jid);
         const t = tipos[e.jid];
         const daConversa = await perfilDeConversas([e.jid]);
@@ -337,7 +370,7 @@ export function registrarJeito(server: McpServer, ctx: Contexto): void {
             `${FRASE_DO_JEITO} ${regras.length > 0 ? FRASE_DAS_REGRAS : ""}`.trim() +
             sobreOTipo +
             (pequena ? ` Há poucas mensagens do dono nesta conversa (menos de ${AMOSTRA_MINIMA}): o \`apoio\` é o perfil ${nomeDoApoio[String(apoio?.de)] ?? "geral"}.` : "") +
-            " Para redigir, chame também wa_exemplos_do_meu_jeito com esta conversa e, se for responder a uma dúvida, wa_como_eu_respondi; antes do cartão, wa_conferir_rascunho.",
+            " Para redigir, chame também wa_exemplos_do_meu_jeito com esta conversa e, se for responder a uma dúvida, wa_como_eu_respondi; antes do formulário, wa_conferir_rascunho.",
         });
       }
 
@@ -465,7 +498,8 @@ export function registrarJeito(server: McpServer, ctx: Contexto): void {
         "Nunca devolve mensagem de outra pessoa, rascunho da IA aceito sem edição, nem rajada com telefone, e-mail, link, dinheiro, código ou sequência de 6+ dígitos. Traz também as regras ativas que valem para a conversa. " +
         "Para O QUE o dono já respondeu a uma dúvida (não só a forma), use wa_como_eu_respondi.",
       inputSchema: z.strictObject({
-        conversa: Conversa,
+        // 0.26.0: opcional só para os turnos com escopo (atendente, leitor de grupos), onde vale a conversa do turno; fora deles, obrigatória.
+        conversa: Conversa.optional().describe("id (c_... ou g_...), nome único ou número da conversa (obrigatória, salvo no turno do atendente ou do leitor de grupos, onde vale a do turno)"),
         quantos: z.number().int().min(3).max(10).default(6).describe("Quantos exemplos (3 a 10, padrão 6)"),
         respondendo_a: z.string().trim().min(1).max(2_000).optional().describe("O texto da mensagem a responder: prefere exemplos que vieram depois de mensagens parecidas"),
         tipo_de_mensagem: z
@@ -474,10 +508,12 @@ export function registrarJeito(server: McpServer, ctx: Contexto): void {
           .describe("resposta (padrão: para redigir resposta), aviso (para redigir um aviso; pode ter link do dono) ou qualquer"),
       }),
     },
-    async ({ conversa, quantos, respondendo_a, tipo_de_mensagem: quer }) => {
+    async ({ conversa, quantos, respondendo_a, tipo_de_mensagem: quer }, chamada) => {
       const { banco } = await ctx.nucleo();
+      const fixada = entradaFixadaDoJeito(ctx, banco, chamada, { conversa });
+      if (fixada === undefined && conversa === undefined) throw new Error("Passe `conversa`: a conversa para a qual vai redigir (id, nome único ou número).");
       if (!banco.aprendizadoLigado()) return respostaJson({ ligado: false, para_o_claude: FRASE_DO_DESLIGADO });
-      const e = banco.resolver(conversa);
+      const e = fixada ?? banco.resolver(conversa!);
       const tipo = banco.tipoDaConversa(e.jid);
       const tipos = banco.tiposDasConversas();
       const outras = banco.listarConversas().filter((x) => x.jid !== e.jid);
@@ -603,7 +639,7 @@ export function registrarJeito(server: McpServer, ctx: Contexto): void {
           regras: regras.map((r) => regraPublica(banco, r)),
           ...(reduzida ? { aviso: "Menos exemplos para caber no limite de tamanho." } : {}),
           para_o_claude:
-            (fatia.length > 0 ? FRASE_DOS_EXEMPLOS : "Não há mensagens do dono que sirvam de exemplo (poucas, ou todas com dado que não pode ser exemplo). Redija curto e simples, e mostre ao dono no cartão.") +
+            (fatia.length > 0 ? FRASE_DOS_EXEMPLOS : "Não há mensagens do dono que sirvam de exemplo (poucas, ou todas com dado que não pode ser exemplo). Redija curto e simples, e mostre ao dono no formulário.") +
             (regras.length > 0 ? ` ${FRASE_DAS_REGRAS}` : "") +
             " Os números do jeito (wa_meu_jeito) são teto, não meta." +
             (completadas ? " Havia poucas respostas do dono para servir de exemplo: alguns exemplos são de outro tipo (`tipo_de_mensagem: outra`); pese menos a forma deles." : "") +
@@ -620,7 +656,7 @@ export function registrarJeito(server: McpServer, ctx: Contexto): void {
     {
       title: "O que o dono mudou nos rascunhos",
       description:
-        "Lista as edições que o dono fez nos cartões antes de enviar (rascunho da IA contra o texto enviado), só as não mínimas e, por padrão, as ainda não vistas pelo aprendizado: o rascunho (em anotacao_da_ia), o enviado (do dono), o resumo estrutural medido por código (tamanho, emoji, saudação, fecho, caixa inicial, linhas, palavras tiradas e postas), a data e o tipo da conversa. " +
+        "Lista as edições que o dono fez no formulário (antes da 0.27.0, no cartão) antes de enviar (rascunho da IA contra o texto enviado), só as não mínimas e, por padrão, as ainda não vistas pelo aprendizado: o rascunho (em anotacao_da_ia), o enviado (do dono), o resumo estrutural medido por código (tamanho, emoji, saudação, fecho, caixa inicial, linhas, palavras tiradas e postas), a data e o tipo da conversa. " +
         "Filtro por `conversa`; `ids` traz edições específicas (inclusive vistas: as de uma proposta); `incluir_vistas`; paginação com `cursor`. " +
         "Traz também as estatísticas: quantos rascunhos saíram, quantos sem edição, e a edição mediana dos últimos 20 contra os 20 anteriores (se o aprendizado está funcionando, ela cai).",
       inputSchema: z.strictObject({
@@ -846,7 +882,7 @@ export function aprenderComOEnvio(banco: Banco, par: { conversa: string; mensage
   }
 }
 
-/** O cartão de rascunho terminou sem envio: só a contagem (se ligado). */
+/** O pedido de um rascunho terminou sem envio: só a contagem (se ligado). */
 export const contarDesistencia =
   (banco: Banco) =>
   (motivo: "cancelado" | "expirado"): void => {

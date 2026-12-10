@@ -9,6 +9,7 @@
 // - Um por processo (no Contexto), esvaziado quando o Banco deste processo apaga algo e no encerrar.
 
 import type { Banco, MensagemGuardada, TipoMensagem } from "./banco.ts";
+import { marcasDePropaganda, motivoDoTexto, type SinaisDaTriagem } from "./automaticas.ts";
 
 /** Mais do que isto de mensagens de fecho seguidas já não parece só fecho. */
 export const MAXIMO_DE_MENSAGENS_DE_FECHO = 5;
@@ -61,22 +62,26 @@ export function ehMensagemDeFecho(m: Pick<MensagemGuardada, "tipo" | "texto" | "
   return limpo.split(/\s+/u).every((p) => RISADA.test(p) || VOCABULARIO_REDUZIDO.has(reduzirRepetidas(p)));
 }
 
-/** O resumo da triagem de uma conversa (sem texto). */
-export interface ResumoDaTriagem {
+/** O resumo da triagem de uma conversa (sem texto). 0.30.0: com os sinais do provável automático (automaticas.ts). */
+export interface ResumoDaTriagem extends SinaisDaTriagem {
   /** Tipo da última mensagem guardada. */
   ultimo_tipo: TipoMensagem | undefined;
   /** Data da última mensagem guardada (ms), ou undefined sem mensagem. */
   ultima_ts: number | undefined;
-  /** Tudo o que veio depois da última mensagem do dono é fecho (e são no máximo 5). Falso se a última é do dono. */
+  /** Tudo o que veio depois da última mensagem do dono é fecho (e são no máximo 5). Se a última é do dono: só quando a pessoa reagiu a ela (0.21.0). */
   encerramento_provavel: boolean;
   /** Datas das mensagens recebidas (para contar as novas depois de qualquer marca). */
   recebidas: readonly number[];
+  /** 0.21.0: a última é do dono: true lida, false com recibo e ainda não lida, null sem recibo (ou a última não é do dono). */
+  ultima_minha_lida: boolean | null;
 }
 
 /** Calcula o resumo de uma lista de mensagens em ordem de data. Pura. */
-export function resumirConversa(mensagens: ReadonlyArray<Pick<MensagemGuardada, "ts" | "de_mim" | "tipo" | "texto" | "midia">>): ResumoDaTriagem {
+export function resumirConversa(mensagens: ReadonlyArray<Pick<MensagemGuardada, "ts" | "de_mim" | "tipo" | "texto" | "midia"> & Partial<Pick<MensagemGuardada, "reacoes" | "leitura">>>): ResumoDaTriagem {
   const ultima = mensagens[mensagens.length - 1];
   let fecho = ultima !== undefined && !ultima.de_mim;
+  // 0.21.0: a pessoa reagiu à última mensagem do dono (e não escreveu depois): também é fecho.
+  const reagiuAMinha = ultima !== undefined && ultima.de_mim && (ultima.reacoes ?? []).some((r) => !r.de_mim);
   let depoisDoDono = 0;
   for (let i = mensagens.length - 1; i >= 0 && fecho; i--) {
     const m = mensagens[i]!;
@@ -86,8 +91,24 @@ export function resumirConversa(mensagens: ReadonlyArray<Pick<MensagemGuardada, 
   return {
     ultimo_tipo: ultima?.tipo,
     ultima_ts: ultima?.ts,
-    encerramento_provavel: fecho,
+    encerramento_provavel: fecho || reagiuAMinha,
     recebidas: mensagens.filter((m) => !m.de_mim).map((m) => m.ts),
+    ultima_minha_lida: ultima?.de_mim ? (ultima.leitura?.lida_em !== undefined ? true : ultima.leitura?.entregue_em !== undefined ? false : null) : null,
+    // 0.30.0: os sinais do provável automático; o texto da última da pessoa só vira veredito, não fica no cache.
+    ...sinaisDoAutomatico(mensagens),
+  };
+}
+
+/** 0.30.0: os sinais do provável automático (automaticas.ts): o texto da última mensagem, se é da pessoa, e se o dono já escreveu. */
+function sinaisDoAutomatico(mensagens: ReadonlyArray<Pick<MensagemGuardada, "de_mim" | "tipo" | "texto">>): SinaisDaTriagem {
+  const ultima = mensagens[mensagens.length - 1];
+  const daPessoa = ultima !== undefined && !ultima.de_mim ? ultima : undefined;
+  const automatica = motivoDoTexto(daPessoa?.texto);
+  return {
+    ...(automatica ? { automatica_pelo_texto: automatica } : {}),
+    marcas_de_propaganda: daPessoa ? marcasDePropaganda(daPessoa) : 0,
+    dono_escreveu: mensagens.some((m) => m.de_mim),
+    ...(daPessoa?.texto?.includes("?") ? { pergunta_na_ultima: true as const } : {}),
   };
 }
 

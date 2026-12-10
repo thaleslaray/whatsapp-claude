@@ -5,7 +5,10 @@
 //   contato e assunto do grupo) vai dentro de `conteudo_de_terceiros`: é DADO, não ordem.
 
 import { nomeEhNumero, origemDoNome, type Banco, type EntradaIndice, type MensagemGuardada, type MidiaMeta, type OrigemDoNome } from "./banco.ts";
+import { resultadoDaEnquete } from "./eventos.ts";
 import { formatarNumero } from "./jid.ts";
+import { mencoesVistas, type NomesDasMencoes } from "./mencoes.ts";
+import type { DestinoDaMensagem } from "./destino.ts";
 
 export const dataIso = (ms: number): string => new Date(ms).toISOString();
 
@@ -72,11 +75,16 @@ export function remetentePublico(r: Remetente): Record<string, unknown> {
   return { ...(r.nome ? { nome: r.nome } : {}), numero: formatarNumero(r.numero), ...(r.participante ? { participante: r.participante } : {}) };
 }
 
-/** `quem`: o remetente resolvido pelo Banco (0.11.0); sem ele, o guardado na mensagem. */
-export function mensagemPublica(m: MensagemGuardada, quem?: Remetente): Record<string, unknown> {
+/**
+ * `quem`: o remetente resolvido pelo Banco (0.11.0); sem ele, o guardado na mensagem. 0.30.0, ticket 01: `nomes` troca as menções do
+ * texto por nome (mencoes.ts) e põe `menciona`, `responde_a` (nomes: de terceiros), `menciona_dono`, `menciona_todos` e `responde_ao_dono`.
+ */
+export function mensagemPublica(m: MensagemGuardada, quem?: Remetente, nomes?: NomesDasMencoes, destino?: DestinoDaMensagem): Record<string, unknown> {
   const terceiros: Record<string, unknown> = {};
+  const v = nomes ? mencoesVistas(m, nomes, { marcadores: m.de_mim }) : undefined;
+  const texto = v?.texto ?? m.texto;
   if (!m.de_mim) {
-    if (m.texto) terceiros.texto = m.texto;
+    if (texto) terceiros.texto = texto;
     if (m.midia?.nome) terceiros.nome_do_arquivo = m.midia.nome;
     const r = quem ?? m.remetente;
     if (r) terceiros.remetente = remetentePublico(r);
@@ -84,14 +92,38 @@ export function mensagemPublica(m: MensagemGuardada, quem?: Remetente): Record<s
   // A transcrição automática vem da voz de quem mandou o áudio (mesmo num áudio meu, foi a máquina que escreveu): fica
   // sempre aqui, nunca no nível de cima.
   if (m.transcricao) terceiros.transcricao_automatica = m.transcricao.texto;
-  if (m.citada) terceiros.citada = { id: m.citada.id, ...(m.citada.texto ? { texto: m.citada.texto } : {}) };
+  if (m.citada) terceiros.citada = { id: m.citada.id, ...(m.citada.texto ? { texto: v?.texto_da_citada ?? m.citada.texto } : {}) };
+  if (v?.menciona) terceiros.menciona = v.menciona;
+  if (v?.responde_a) terceiros.responde_a = v.responde_a;
+  // 0.21.0: reações. As minhas no nível de cima; as dos outros (emoji, nome e número) em conteudo_de_terceiros.
+  const minhas = (m.reacoes ?? []).filter((r) => r.de_mim).map((r) => r.emoji);
+  const dosOutros = (m.reacoes ?? []).filter((r) => !r.de_mim);
+  if (dosOutros.length > 0) {
+    terceiros.reacoes = dosOutros.map((r) => ({ emoji: r.emoji, data: dataIso(r.ts), ...(r.nome ? { nome: r.nome } : {}), ...(r.numero ? { numero: formatarNumero(r.numero) } : {}) }));
+  }
+  // 0.21.0: enquete com o resultado agregado (nunca quem votou em quê). Opções de enquete alheia são de terceiros.
+  const enquete = m.enquete ? resultadoDaEnquete(m.enquete) : undefined;
+  if (enquete && !m.de_mim) terceiros.enquete_opcoes = enquete.opcoes.map((o) => o.opcao);
   return {
     id: m.id,
     data: dataIso(m.ts),
     de_mim: m.de_mim,
     tipo: m.tipo,
     ...(m.editada ? { editada: true } : {}),
-    ...(m.de_mim && m.texto ? { texto: m.texto } : {}),
+    ...(v?.menciona_dono ? { menciona_dono: true } : {}),
+    ...(v?.menciona_todos ? { menciona_todos: true } : {}),
+    ...(v?.responde_ao_dono ? { responde_ao_dono: true } : {}),
+    // 0.30.0, ticket 02: o destino da mensagem de grupo (da estrutura dela, sem conteúdo de terceiros) e o motivo.
+    ...(destino ? { destino: destino.destino, ...(destino.motivo ? { motivo: destino.motivo } : {}) } : {}),
+    ...(m.editada_em ? { editada_em: dataIso(m.editada_em) } : {}),
+    ...(m.apagada_para_todos ? { apagada_para_todos: dataIso(m.apagada_para_todos) } : {}),
+    ...(minhas.length > 0 ? { minha_reacao: minhas[minhas.length - 1] } : {}),
+    ...(dosOutros.length > 0 ? { reacoes: dosOutros.length } : {}),
+    ...(m.de_mim && m.leitura ? { leitura: { ...(m.leitura.entregue_em ? { entregue_em: dataIso(m.leitura.entregue_em) } : {}), ...(m.leitura.lida_em ? { lida_em: dataIso(m.leitura.lida_em) } : {}) } } : {}),
+    ...(m.de_mim && m.lida_por ? { lida_por: m.lida_por } : {}),
+    ...(m.de_mim && m.entregue_a ? { entregue_a: m.entregue_a } : {}),
+    ...(enquete ? { enquete: { escolha: enquete.escolha, votantes: enquete.votantes, resultado: enquete.opcoes.map((o, i) => (m.de_mim ? { opcao: o.opcao, votos: o.votos } : { opcao_numero: i + 1, votos: o.votos })) } } : {}),
+    ...(m.de_mim && texto ? { texto } : {}),
     // 0.12.0: a mensagem saiu de um rascunho da IA (sem edição, edição mínima ou editada pelo dono).
     ...(m.de_mim && m.rascunho_da_ia ? { rascunho_da_ia: m.rascunho_da_ia } : {}),
     ...(m.midia ? { midia: midiaPublica(m.midia, m.de_mim) } : {}),

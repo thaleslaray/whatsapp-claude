@@ -1,5 +1,5 @@
 // 0.7.0, parte 3: o modelo de transcrição (whisper.cpp, ggml-small-q5_1.bin, 190 MB).
-// NÃO vai no pacote: é baixado uma vez, com o clique do dono num cartão, para uma subpasta da pasta de dados
+// NÃO vai no pacote: é baixado uma vez, com o sim do dono no formulário do app, para uma subpasta da pasta de dados
 // (`modelos/`), SEM cifra (é um arquivo público, igual para todo mundo). O wa_desconectar não o apaga.
 //
 // Download seguro:

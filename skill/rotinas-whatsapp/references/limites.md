@@ -24,18 +24,19 @@ Em qualquer versão dá para responder citando a mensagem (`citar`), porque isso
 - Traz no máximo 50 mensagens por pedido, sempre anteriores à mais antiga guardada. Precisa de pelo menos uma mensagem guardada na conversa.
 - Use só quando o dono quiser ir mais para trás. Não gaste pedidos em toda rotina.
 
-## Cartões de confirmação
+## Formulário de confirmação (extensão 0.27.0 ou mais nova)
 
-- Chame a ferramenta que mostra cartão **sozinha**, sem outra chamada na mesma mensagem, e uma de cada vez.
-- Às vezes o cartão não desenha e aparece um bloco de texto no lugar dos botões. Nada aconteceu. Chame a mesma ferramenta de novo; se repetir, peça ao dono para fechar o Claude Desktop de vez e abrir de novo.
-- No cartão do lote (`wa_responder_lote`), caixa de mensagem vazia trava o envio. Se o dono quiser tirar uma das mensagens, cancele (`wa_cancelar`, não envia nada) e abra outro lote sem ela.
-- O dono pode editar o texto dentro do cartão antes de enviar. Por isso o rascunho é ponto de partida, não versão final.
-- O cartão de cancelar não manda nada; conferir depois (`wa_ler_conversa`) é o que prova se uma mensagem saiu.
-- O envio começa desligado depois de cada pareamento. `wa_envio` liga, também com cartão.
+- Chame a ferramenta que pede o sim **sozinha**, sem outra chamada na mesma mensagem, e uma de cada vez. O resultado só volta depois da resposta do dono; não chame de novo para confirmar.
+- Num app sem formulário a ferramenta responde "Bloqueado" e nada acontece: o caminho é o Claude Desktop, aba Code.
+- No formulário do lote (`wa_responder_lote`), cada conversa tem uma caixa "enviar" e um campo por mensagem: o dono desmarca quem não deve receber e edita o texto ali mesmo. Mensagem vazia numa conversa marcada encerra o pedido sem enviar; peça de novo sem ela.
+- O dono pode editar o texto no formulário antes de aceitar. Por isso o rascunho é ponto de partida, não versão final.
+- Recusar ou fechar não manda nada; conferir depois (`wa_ler_conversa`) é o que prova se uma mensagem saiu.
+- O envio começa desligado depois de cada pareamento. `wa_envio` liga, também com o formulário.
+- O cartão ficou só no pareamento (o QR).
 
 ## Áudio e mídia
 
-- `wa_transcrever` roda neste computador e pede, na primeira vez, o download de um modelo (cartão). O texto é automático: erra nomes e números. Marque `[trecho incerto]`.
+- `wa_transcrever` roda neste computador e pede, na primeira vez, o sim para baixar um modelo (formulário). Na aba Code, a transcrição vira tarefa: o texto chega quando fica pronto. O texto é automático: erra nomes e números. Marque `[trecho incerto]`.
 - `wa_abrir_midia` salva o arquivo sem cifra numa pasta de Downloads. Só quando o dono pedir para ver.
 - Nota de voz longa num grupo pode conter exatamente a resposta que a rotina procura. Se não abrir, diga que existe e que não foi ouvida.
 

@@ -5,18 +5,21 @@
 // SIGTERM não chega (o app só fecha a entrada padrão ou mata o processo); a entrada padrão fechada basta, e o lock de
 // um processo morto é tomado pelo próximo (lock.ts).
 //
-// A PRIMEIRA importação é a saída segura (saida-segura.ts): ela cala o console.log/info/debug antes de qualquer
+// 0.25.0: a PRIMEIRA importação é o gancho do porteiro (gancho-do-porteiro.ts): com a marca `--porteiro-do-turno`, esta cópia
+// decide a ferramenta do turno e sai ali, antes de qualquer outro módulo rodar; sem a marca, não faz nada. Ele só usa o Node.
+// Logo depois vem a saída segura (saida-segura.ts): ela cala o console.log/info/debug antes de qualquer
 // módulo carregar a Baileys e a libsignal, que escrevem chaves de sessão no console (e o stdout é do protocolo).
 //
 // 0.7.3: a caixa-preta (caixa-preta.ts) registra a partida, cada saída com o MOTIVO, o código no "exit", os erros
 // soltos, o erro de escrita no stdout (EPIPE) e o laço de eventos travado. Só observa: quando e como o processo sai
 // continua igual.
 
+import "./gancho-do-porteiro.ts";
 import "./saida-segura.ts";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { CaixaPreta, instalarRastroDaSaida } from "./caixa-preta.ts";
 import { escolherCofre } from "./cofre.ts";
-import { lerConfig, protocoloModerno, semOnDemandReady } from "./config.ts";
+import { lerConfig, semOnDemandReady, servirAsDuasEras } from "./config.ts";
 import { Contexto } from "./contexto.ts";
 import { log } from "./log.ts";
 import { declararProntoParaHistoricoSobDemanda } from "./registro-do-aparelho.ts";
@@ -24,6 +27,7 @@ import { fabricaDeServidor, NOME_SERVIDOR } from "./servidor.ts";
 import { instalarTratadoresDeErro, observarErrosSoltos } from "./saida-segura.ts";
 import { midiaDoAutoteste, socketDeAutoteste } from "./socket-de-autoteste.ts";
 import { conferirWasm } from "./wasm.ts";
+import { TransporteComTarefas } from "./tarefas.ts";
 
 // Erro solto depois da partida vira uma linha limpa no stderr (o processo segue); na partida, sai.
 let iniciado = false;
@@ -98,9 +102,12 @@ function iniciar(): void {
   // no stderr e a cópia ficava no ar, segurando a conexão sem cliente.
   process.stdin.on("error", () => sair(0, "entrada padrão falhou"));
 
-  const moderno = protocoloModerno();
+  // 0.27.0: por padrão, as duas eras (2026 e 2025); `WA_PROTOCOLO=2025` volta a servir só a de 2025. As proteções de
+  // saída valem nos dois caminhos: o erro de escrita no stdout vai à caixa-preta e o transporte que fecha sai com rastro.
+  const moderno = servirAsDuasEras();
   if (moderno) {
-    const transporte = new StdioServerTransport();
+    // 0.27.0, ticket 05: o transporte tira o `content: []` da resposta de tarefa criada (o fio igual ao do laboratório).
+    const transporte = new TransporteComTarefas(new StdioServerTransport());
     serveStdio(fabrica, { onerror: aoErroDoTransporte, transport: transporte });
     // 0.11.0: no protocolo moderno, o transporte que fecha (stdout quebrado: EPIPE) não saía, e a cópia ficava no ar sem
     // cliente, segurando a conexão. O `serveStdio` põe o `onclose` dele no transporte; este embrulha e sai como no de 2025.
@@ -110,7 +117,7 @@ function iniciar(): void {
       sair(0, "transporte fechou");
     };
   } else {
-    // Era de 2025 (igual ao Instagram): um servidor só, ligado direto ao transporte.
+    // Só a era de 2025 (`WA_PROTOCOLO=2025`; o padrão até a 0.26): um servidor só, ligado direto ao transporte.
     const transporte = new StdioServerTransport();
     transporte.onerror = aoErroDoTransporte;
     transporte.onclose = () => sair(0, "transporte fechou");

@@ -13,7 +13,7 @@ export const MAX_FALHAS_SEGUIDAS_PAREAMENTO = 5;
 
 export const INSTRUCAO_DO_CELULAR = "No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho. Depois aponte a câmera para o QR.";
 
-const ETAPAS = ["aguardando_clique", "gerando_qr", "qr", "conectando", "conectado", "expirado", "parado", "inexistente"];
+const ETAPAS = ["aguardando_clique", "gerando_qr", "qr", "codigo", "conectando", "conectado", "expirado", "parado", "inexistente"];
 const FINAIS = new Set(["conectado", "expirado", "parado", "inexistente", "aguardando_clique"]);
 
 /** A leitura de uma resposta de `wa_estado_pareamento_tela`, ou null se não veio uma resposta válida. */
@@ -27,6 +27,8 @@ export function lerEtapa(r) {
     segundos: typeof sc.segundos_restantes === "number" ? Math.max(0, Math.floor(sc.segundos_restantes)) : 0,
     conectadoComo: typeof sc.conectado_como === "string" ? sc.conectado_como : "",
     mensagem: typeof sc.mensagem === "string" ? sc.mensagem : "",
+    // 0.21.0: pareamento por código (só letras e números, como o WhatsApp manda).
+    ...(typeof sc.codigo_de_pareamento === "string" && /^[A-Z0-9-]{4,16}$/i.test(sc.codigo_de_pareamento) ? { codigo: sc.codigo_de_pareamento } : {}),
   };
 }
 
@@ -65,6 +67,8 @@ export function fraseDaEtapa(e) {
       return "Gerando o QR…";
     case "qr":
       return INSTRUCAO_DO_CELULAR;
+    case "codigo":
+      return "No celular: %s e digite o código abaixo.".replace("%s", "WhatsApp > Aparelhos conectados > Conectar com número de telefone");
     case "conectando":
       return "QR lido. Conectando…";
     case "conectado":
@@ -108,4 +112,26 @@ export async function acompanharPareamento({ consultar, mostrar, esperar, agora,
     if (agora() - inicio >= LIMITE_PAREAMENTO_MS) return ultima;
     await esperar(INTERVALO_PAREAMENTO_MS);
   }
+}
+
+// 0.30.1, ticket 03: a escolha do modo no cartão, antes do aceite do risco ("Mostrar QR" ou "Usar código").
+export const ERRO_DO_NUMERO = "Digite o número do WhatsApp com DDI e DDD (de 10 a 15 dígitos, ex.: 5511999998888).";
+
+/** O número do pareamento por código, só dígitos (a mesma conferência do wa_parear), ou null. */
+export function numeroDoPareamento(texto) {
+  const d = String(texto ?? "").trim().replace(/[\s()+.-]/g, "");
+  return /^\d{10,15}$/.test(d) ? d : null;
+}
+
+/** O texto do botão de aceite para o modo escolhido. */
+export function botaoDoModo(modo) {
+  return modo === "codigo" ? "Entendo o risco, mostrar o código" : "Entendo o risco, mostrar o QR";
+}
+
+/** Os argumentos do wa_confirmar_tela no clique: com o código, o número conferido; sem número válido, o erro. */
+export function argumentosDoClique(pedido, modo, textoDoNumero) {
+  if (modo !== "codigo") return { ok: true, argumentos: { id: pedido.id, codigo: pedido.codigo } };
+  const numero = numeroDoPareamento(textoDoNumero);
+  if (!numero) return { ok: false, erro: ERRO_DO_NUMERO };
+  return { ok: true, argumentos: { id: pedido.id, codigo: pedido.codigo, numero } };
 }

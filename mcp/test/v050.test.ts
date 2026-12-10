@@ -28,7 +28,7 @@ import { URI_TELA } from "../src/escrita.ts";
 import { caminhoDoQr, validarMatriz } from "../ui/qr.js";
 import { lerEtapa, mensagemJaEscaneei, mensagemNovoQr } from "../ui/pareamento.js";
 import { codigoDeConversa, confirmacaoPeloChat } from "../ui/edicao.js";
-import { chamarCru, clicar, conectarCliente, montar, pedidoDa, pedidoPeloChat, RelogioFalso, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
+import { chamarCru, clicar, conectarCliente, formularioDe, montar, pedidoDa, pedidoPeloChat, RelogioFalso, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
 type Cliente = Awaited<ReturnType<typeof conectarCliente>>["cliente"];
@@ -86,7 +86,7 @@ describe("cofre automático do sistema: sem campo na instalação, e o contexto 
     assert.ok(!existsSync(join(dir, ARQUIVO_DPAPI)), "nada criado");
   });
 
-  it("chave do cofre perdida depois de pareado: wa_desconectar mostra a prévia com frase que serve aos dois sistemas", async () => {
+  it("chave do cofre perdida depois de pareado: wa_desconectar abre o formulário com frase que serve aos dois sistemas", async () => {
     const dir = pasta();
     const primeira = await montar({ dir });
     await primeira.ctx.partida();
@@ -97,8 +97,7 @@ describe("cofre automático do sistema: sem campo na instalação, e o contexto 
     const { cliente, fechar } = await conectarCliente(m.ctx);
     fecharCliente = fechar;
     const previa = await chamarCru(cliente, "wa_desconectar");
-    assert.equal(previa.isError, undefined, textoDe(previa));
-    const detalhes = (previa._meta!.previa as { detalhes: string[] }).detalhes.join(" ");
+    const detalhes = formularioDe(previa).message;
     assert.match(detalhes, /a chave do cofre deste computador se perdeu \(ou um arquivo foi alterado\)/);
     assert.ok(!/Keychain|senha/i.test(detalhes));
     const listar = await chamarCru(cliente, "wa_estado");
@@ -223,7 +222,7 @@ describe("parear pela aba Code (o cartão sem serverTools)", () => {
     const { id, codigo } = pedidoDa(previa);
     assert.ok(!doModelo(previa).includes(codigo), "o modelo não vê o código");
     // 0.16.0: pelo chat vai o código DE CONVERSA, nunca o de tela (o do `_meta`).
-    assert.equal(confirmacaoPeloChat(id, codigo, null), `Confirmo o pedido ${id}, código ${codigoDeConversa(codigo)}.`);
+    assert.equal(confirmacaoPeloChat(id, codigo), `Confirmo o pedido ${id}, código ${codigoDeConversa(codigo)}.`);
     assert.ok(!doModelo(previa).includes(codigoDeConversa(codigo)), "nem o de conversa");
     const fonte = readFileSync(join(RAIZ, "ui", "confirmar.js"), "utf8");
     assert.ok(!/tipo === "parear" && !temServerTools\(\)/.test(fonte), "o cartão não bloqueia mais o pareamento sem serverTools");

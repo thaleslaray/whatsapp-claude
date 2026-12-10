@@ -1,11 +1,12 @@
-// 0.17.0: wa_responder_lote. UM cartão com várias respostas, para várias conversas, aprovadas com um clique.
-// As garantias do wa_responder valem item a item e são conferidas ANTES do cartão (conversa existente ou grupo escolhido,
-// fora da lista "nunca ler", envio ligado, citação que existe) e de novo no clique. O limite do dia conta cada mensagem
-// como 1 e o lote inteiro tem de caber no que resta. Nada sai sem o clique.
+// 0.17.0: wa_responder_lote. UM pedido com várias respostas, para várias conversas, aprovadas com um sim (0.27.0: no formulário do app).
+// 0.27.0 (ticket 03): o formulário do app tem, por conversa, uma caixa e um campo por mensagem (ver `camposDoLote`).
+// As garantias do wa_responder valem item a item e são conferidas ANTES do formulário (conversa existente ou grupo escolhido,
+// fora da lista "nunca ler", envio ligado, citação que existe) e de novo no sim. O limite do dia conta cada mensagem
+// como 1 e o lote inteiro tem de caber no que resta. Nada sai sem o sim.
 //
-// O cartão edita a DECISÃO do dono: o "texto" do pedido é o JSON canônico { enviar, mensagens } (ui/edicao.js). Assim o
-// mecanismo do texto editável (código preso ao texto, wa_confirmar com `texto`) vale sem mudar: o modelo nunca aprova
-// uma decisão que o dono não viu. Envio em sequência: cada mensagem tem o "digitando…" de 1 a 3 s do transporte, que
+// O formulário edita a DECISÃO do dono: o "texto" do pedido é o JSON canônico { enviar, mensagens } (ui/edicao.js), que
+// a volta do formulário monta e o `comTexto` confere: o modelo nunca aprova uma decisão que o dono não viu (a resposta do
+// formulário não é argumento dele). Envio em sequência: cada mensagem tem o "digitando…" de 1 a 3 s do transporte, que
 // faz a pausa entre elas. Um item que falha não derruba os outros; dentro do item, falhou uma mensagem, as seguintes
 // daquele item não saem (a ordem importa).
 
@@ -14,10 +15,11 @@ import * as z from "zod/v4";
 import { lerLote, serializarLote } from "../../ui/edicao.js";
 import { dataIso } from "../apresentacao.ts";
 import { descricaoCurta } from "../banco.ts";
-import type { Previa } from "../confirmacao.ts";
+import type { EdicaoDeTexto, LeituraDoFormulario, Previa } from "../confirmacao.ts";
 import type { Contexto } from "../contexto.ts";
 import { ehGrupo } from "../jid.ts";
 import { marcaDoRascunho } from "../jeito.ts";
+import { pedidoAberto } from "../escrita.ts";
 import { registrarEscrita } from "../respostas.ts";
 import type { Citacao } from "../transporte.ts";
 import { alvoDe, ENVIO_DESLIGADO, LIMITE_DO_TEXTO, participanteDe, participantesDoGrupo, resolverParaEscrever, validarTexto } from "./escrita.ts";
@@ -57,6 +59,31 @@ interface ResultadoDoItem {
 
 const plural = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
 
+/** 0.27.0: o nome do campo da mensagem K da conversa I (de 0): `texto_N` se a conversa tem uma mensagem, senão `texto_N_K` (de 1). */
+export function chaveDaMensagem(i: number, k: number, quantas: number): string {
+  return quantas === 1 ? `texto_${i + 1}` : `texto_${i + 1}_${k + 1}`;
+}
+
+/** 0.27.0: o esquema do formulário do lote, na ordem das conversas: a caixa e as mensagens de cada uma. */
+export function camposDoLote(conversas: Array<{ alvo: string; propostas: string[] }>): NonNullable<EdicaoDeTexto<unknown>["formulario"]>["campos"] {
+  const properties: Record<string, Record<string, unknown>> = {};
+  for (const [i, { alvo, propostas }] of conversas.entries()) {
+    const quem = `Conversa ${i + 1} (${alvo})`;
+    properties[`enviar_${i + 1}`] = { type: "boolean", title: `${quem}: enviar`, description: "Desmarque para não mandar nada a esta conversa.", default: true };
+    for (const [k, proposta] of propostas.entries()) {
+      properties[chaveDaMensagem(i, k, propostas.length)] = {
+        type: "string",
+        title: propostas.length === 1 ? `${quem}: mensagem` : `${quem}: mensagem ${k + 1} de ${propostas.length}`,
+        description: "O que vai é o que estiver neste campo. Pode editar.",
+        // Sem `minLength`, como no formulário: o campo de uma conversa desmarcada pode ficar vazio. Vazio marcado é recusado.
+        maxLength: LIMITE_DO_TEXTO,
+        default: proposta,
+      };
+    }
+  }
+  return { type: "object", properties, required: Object.keys(properties) };
+}
+
 export function registrarLote(server: McpServer, ctx: Contexto): void {
   registrarEscrita(
     server,
@@ -64,17 +91,17 @@ export function registrarLote(server: McpServer, ctx: Contexto): void {
     "wa_responder_lote",
     { destrutiva: false, idempotente: false },
     {
-      title: "Responder várias conversas de uma vez (com um clique)",
+      title: "Responder várias conversas de uma vez (com um sim do dono)",
       description:
-        `Prepara respostas para VÁRIAS conversas (de 1 a ${MAXIMO_DE_ITENS_DO_LOTE}) e mostra tudo num cartão só, que o dono aprova com um clique em "Enviar todas". ` +
+        `Prepara respostas para VÁRIAS conversas (de 1 a ${MAXIMO_DE_ITENS_DO_LOTE}) e pede o sim do dono num formulário só, no próprio app. ` +
         "Cada item tem `conversa` (id de wa_listar_conversas, nome único ou número; individual ou grupo ESCOLHIDO, como no wa_responder), " +
         `\`mensagens\` (de 1 a ${MAXIMO_DE_MENSAGENS_POR_ITEM} textos, cada um vira uma mensagem separada, na ordem; até ${LIMITE_DO_TEXTO} caracteres cada) e \`citar\` (opcional, id de mensagem da conversa; só a primeira mensagem do item cita). ` +
-        "O cartão mostra, por conversa, quem é (e quantos participantes, se for grupo), a última mensagem recebida (só para ler) e as mensagens em caixas que o dono pode editar; " +
-        "cada item tem uma caixa de marcar, marcada por padrão, para tirar uma conversa sem cancelar o resto. Envia SÓ depois do clique, em sequência, com o \"digitando…\" de sempre entre as mensagens. " +
-        "Recusa o lote inteiro, antes do cartão, se algum item não vale (grupo fora da lista, conversa desconhecida ou da lista \"nunca ler\", citação que não existe, a mesma conversa duas vezes), " +
+        "O formulário mostra, por conversa, quem é (e quantos participantes, se for grupo) e a última mensagem recebida (só para ler), uma caixa \"enviar\" marcada e um campo por mensagem, já preenchido, que o dono pode editar; " +
+        "vai só o que ele deixar marcado, com o texto que estiver no campo. Envia SÓ depois do sim, em sequência, com o \"digitando…\" de sempre entre as mensagens. " +
+        "Recusa o lote inteiro, antes do formulário, se algum item não vale (grupo fora da lista, conversa desconhecida ou da lista \"nunca ler\", citação que não existe, a mesma conversa duas vezes), " +
         "se o envio estiver desligado (veja wa_envio) ou se o lote não couber no limite do dia (cada mensagem conta 1; a recusa diz quantas cabem). " +
-        "Depois do clique, o cartão mostra o resultado de cada item (enviado ou falhou, e por quê). " +
-        'Exemplo: "responde o Leonardo, minha mãe e a Jhenifer de uma vez".',
+        "O resultado volta depois da resposta dele, com o que aconteceu em cada item (enviado ou falhou, e por quê): não chame de novo. " +
+        'Exemplo: "responde o Leonardo, minha mãe e a Marina de uma vez".',
       inputSchema: z.strictObject({
         itens: z
           .array(
@@ -137,7 +164,7 @@ export function registrarLote(server: McpServer, ctx: Contexto): void {
           corpoItens.push({ jid: e.jid, id: banco.idPublico(e.jid), ...(citacao ? { citar: citacao } : {}), propostas: [...item.mensagens] });
           fixos.push({
             alvo: alvoDe(banco, e),
-            ...(e.grupo ? { destaque: `GRUPO: ${participantes ? `${participantes} participantes vão receber` : "todos os participantes vão receber (não consegui saber quantos)"}` } : {}),
+            ...(e.grupo ? { destaque: `ENVIO PARA GRUPO: ${participantes ? `${participantes} participantes vão receber` : "todos os participantes vão receber (não consegui saber quantos)"}` } : {}),
           });
           deTerceiros.push({
             ...(nome ? { nome } : {}),
@@ -186,12 +213,41 @@ export function registrarLote(server: McpServer, ctx: Contexto): void {
         return { itens: corpoItens, enviar: d.enviar, finais: d.mensagens };
       };
 
+      // 0.27.0, ticket 03: o formulário do app. Esquema plano (o SDK não agrupa): por conversa, a caixa `enviar_N`, marcada,
+      // e um campo por mensagem, preenchido (`texto_N`; `texto_N_K` quando a conversa tem mais de uma). Os títulos dizem de
+      // que conversa é cada campo pelo alvo, que o servidor monta (nunca o nome que a pessoa escolheu, que é dado de
+      // terceiro e fica no corpo). A volta vira a mesma decisão canônica do formulário ({ enviar, mensagens }), e o
+      // `comTexto` confere o resto (número de mensagens, tamanho, vazio).
+      const formulario: NonNullable<EdicaoDeTexto<CorpoDoLote>["formulario"]> = {
+        campos: camposDoLote(corpoItens.map((item, i) => ({ alvo: fixos[i]!.alvo, propostas: item.propostas }))),
+        ler: (campos): LeituraDoFormulario => {
+          const enviar: boolean[] = [];
+          const finais: string[][] = [];
+          for (const [i, item] of corpoItens.entries()) {
+            const marca = campos[`enviar_${i + 1}`];
+            if (typeof marca !== "boolean") throw new Error(`O formulário voltou sem a caixa da conversa ${i + 1}.`);
+            enviar.push(marca);
+            // Conversa desmarcada: fica a proposta (não sai, e o que veio no campo dela nem é guardado).
+            finais.push(
+              item.propostas.map((proposta, k) => {
+                if (!marca) return proposta;
+                const texto = campos[chaveDaMensagem(i, k, item.propostas.length)];
+                if (typeof texto !== "string") throw new Error(`O formulário voltou sem a mensagem ${k + 1} da conversa ${i + 1}.`);
+                return texto;
+              }),
+            );
+          }
+          if (!enviar.some(Boolean)) return { nada: "O dono desmarcou todas as conversas do lote." };
+          return { texto: serializarLote(enviar, finais), conferir: finais.filter((_, i) => enviar[i]).flat() };
+        },
+      };
+
       const r = await escrever(
         "wa_responder_lote",
         corpo,
         previa,
         async (c) => {
-          // Conferido de novo no clique, antes de qualquer envio.
+          // Conferido de novo no sim, antes de qualquer envio.
           if (!banco.envioLigado()) throw new Error("O envio foi desligado depois da prévia. Nada foi enviado.");
           const tr = ctx.exigirDono();
           if (tr.estado().situacao !== "conectado") throw new Error("O WhatsApp não está conectado agora. Nada foi enviado.");
@@ -258,11 +314,11 @@ export function registrarLote(server: McpServer, ctx: Contexto): void {
           if (enviadas === 0 && c.enviar.some(Boolean)) throw new Error(frase);
           return { itens: resultados, mensagens_enviadas: enviadas, respostas_hoje: contadas, limite_diario: limite, frase };
         },
-        { limite: LIMITE_DA_DECISAO, unidade: "caracteres", comTexto },
+        { limite: LIMITE_DA_DECISAO, unidade: "caracteres", comTexto, formulario },
         { alvoParaOClaude: quantas, registro: { alvo: `lote de ${quantas}`, conversas: ids }, aoDesistir: contarDesistencia(banco) },
       );
-      const id = (r.structuredContent as { pedido?: unknown } | undefined)?.pedido;
-      if (typeof id === "string") idDoPedido = id;
+      // 0.27.0: o pedido do formulário tem o id no `requestState` (o registro de cada envio do lote o cita).
+      idDoPedido = pedidoAberto(r) ?? "";
       return r;
     },
   );

@@ -55,6 +55,8 @@ export const resultadoDoCelular = (r: { chegou: boolean; recebidas: number; diag
 /** A conversa é um grupo escolhido sem mensagem guardada (o único caso de âncora sintética)? */
 export const grupoEscolhidoVazio = (banco: Banco, jid: string): boolean => jid.endsWith("@g.us") && banco.grupoPermitido(jid) && banco.lerMensagens(jid).length === 0;
 
+/** Mensagens por pedido ao celular, no máximo (o `quantidade` do wa_buscar_historico). */
+export const MAXIMO_POR_PEDIDO = 50;
 /** O alvo máximo de mensagens guardadas que um trabalho pode pedir. */
 export const MAXIMO_DO_ATE_TOTAL = 2_000;
 /** Conversas buscando histórico ao mesmo tempo. */
@@ -133,6 +135,9 @@ interface Trabalho {
   progresso: ProgressoDoHistorico;
   cancelado: boolean;
   acordar: () => void;
+  /** 0.27.0, ticket 05: resolve quando o trabalho para (a tarefa do `ate_total` espera por ela). */
+  fim: Promise<void>;
+  terminou: () => void;
 }
 
 interface Observadores {
@@ -179,11 +184,15 @@ export class TrabalhosDeHistorico {
     if (this.andando >= TRABALHOS_EM_PARALELO) {
       throw new ErroDoTrabalho(`Já há ${TRABALHOS_EM_PARALELO} conversas buscando histórico em segundo plano (o máximo ao mesmo tempo). Espere uma terminar (chame de novo com os argumentos dela para ver o progresso) e peça esta depois.`);
     }
+    let terminou = () => {};
+    const fim = new Promise<void>((pronto) => (terminou = pronto));
     const t: Trabalho = {
       jid,
       pedida,
       cancelado: false,
       acordar: () => {},
+      fim,
+      terminou,
       progresso: {
         situacao: "em_andamento",
         ate_total: alvo,
@@ -204,6 +213,24 @@ export class TrabalhosDeHistorico {
     void this.#rodar(t, deps, quantidade);
     if (t.progresso.situacao === "terminado") this.#trabalhos.delete(jid);
     return { progresso: { ...t.progresso, pedidos_sem_partida: [...t.progresso.pedidos_sem_partida] }, novo: true };
+  }
+
+  /** 0.27.0, ticket 05: o progresso de agora do trabalho desta conversa (para o andamento da tarefa), sem mexer nele. */
+  progressoDe(jid: string): ProgressoDoHistorico | undefined {
+    const t = this.#trabalhos.get(jid);
+    return t ? { ...t.progresso, pedidos_sem_partida: [...t.progresso.pedidos_sem_partida] } : undefined;
+  }
+
+  /**
+   * 0.27.0, ticket 05: espera o trabalho desta conversa parar e devolve o resultado final (uma vez: como a chamada que
+   * acompanha depois de terminado, esquece o trabalho). undefined: não há trabalho nesta conversa.
+   */
+  async esperarFim(jid: string): Promise<ProgressoDoHistorico | undefined> {
+    const t = this.#trabalhos.get(jid);
+    if (!t) return undefined;
+    await t.fim;
+    if (this.#trabalhos.get(jid) === t) this.#trabalhos.delete(jid);
+    return { ...t.progresso, pedidos_sem_partida: [...t.progresso.pedidos_sem_partida] };
   }
 
   /** O Banco apagou algo (conversa, tudo): cada trabalho acorda e confere se a conversa dele ainda vale. */
@@ -353,5 +380,6 @@ export class TrabalhosDeHistorico {
     const contagens = { pedidos: p.pedidos_feitos, novas: p.mensagens_novas, cortadas: p.cortadas_pelo_teto, sem_resposta: p.pedidos_sem_resposta, guardadas: p.guardadas_agora, motivo: p.parou_porque };
     this.#obs.caixaPreta?.registrar("historico_em_lote", { fase: "parou", ...contagens });
     this.#obs.registro?.gravar({ evento: "historico_em_lote", fase: "parou", ...contagens });
+    t.terminou();
   }
 }

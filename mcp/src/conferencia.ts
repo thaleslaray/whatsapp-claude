@@ -1,5 +1,5 @@
 // 0.14.0: conferir um rascunho contra o jeito medido do dono, só com contas (função pura). Usado pelo
-// wa_conferir_rascunho antes de abrir o cartão. Desvio é aviso, não proibição. O texto do rascunho não é guardado.
+// wa_conferir_rascunho antes de pedir o sim (o formulário). Desvio é aviso, não proibição. O texto do rascunho não é guardado.
 // Cada regra compara uma medida do rascunho com a mesma medida da amostra do dono:
 // - palavras: alguma mensagem com mais palavras que o p90 dele;
 // - inicial: começa com maiúscula e ele começa com minúscula em 60%+ (ou minúscula e ele com maiúscula em 80%+);

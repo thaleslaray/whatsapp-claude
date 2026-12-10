@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
-import { ANA, assentar, BETO, chamar, chamarCru, clicar, conectar, conectarCliente, DONO, GRUPO, montar, OUTRO_GRUPO, pn, textoDe, type Montagem } from "./ajuda.ts";
+import { ANA, assentar, BETO, chamar, chamarCru, clicar, conectar, conectarCliente, DONO, ehFormularioDoApp, GRUPO, montar, OUTRO_GRUPO, pn, textoDe, type Montagem } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 
 type Obj = Record<string, unknown>;
@@ -54,9 +54,10 @@ describe("ferramentas", () => {
     await comCliente(async (c) => {
       const nomes = (await c.listTools()).tools.map((t) => t.name).sort();
       assert.deepEqual(nomes, [
-        "wa_abrir_midia", "wa_anotar", "wa_apagar", "wa_aprender", "wa_atualizar_contatos", "wa_bloquear_conversas", "wa_buscar", "wa_buscar_historico", "wa_cancelar", "wa_cancelar_pedido", "wa_como_eu_respondi", "wa_conferir_rascunho", "wa_confirmar", "wa_confirmar_tela", "wa_desconectar",
-        "wa_edicoes_dos_rascunhos", "wa_editar", "wa_enviar_arquivo", "wa_envio", "wa_escolher_grupos", "wa_esquecer", "wa_estado", "wa_estado_pareamento_tela", "wa_estado_pedido_tela", "wa_exemplos_do_meu_jeito", "wa_iniciar_conversa", "wa_ler_conversa",
-        "wa_listar_conversas", "wa_listar_grupos", "wa_marcar_resumo", "wa_memoria", "wa_meu_jeito", "wa_parear", "wa_qr", "wa_reagir", "wa_responder", "wa_responder_lote", "wa_transcrever",
+        "wa_abrir_midia", "wa_agendar", "wa_agendas", "wa_anotar", "wa_apagar", "wa_aprender", "wa_atendente_conversa", "wa_atendente_memoria", "wa_atender", "wa_atualizar_contatos", "wa_bloquear_conversas", "wa_buscar", "wa_buscar_historico", "wa_calibrar", "wa_cancelar",
+        "wa_cancelar_pedido", "wa_cobrar_resposta", "wa_como_eu_respondi", "wa_conferir_rascunho", "wa_confirmar", "wa_confirmar_tela", "wa_desagendar", "wa_desconectar", "wa_edicoes_dos_rascunhos", "wa_editar", "wa_enquete", "wa_entregar_resumo_de_insights", "wa_enviar_arquivo", "wa_envio", "wa_escolher_grupos",
+        "wa_esquecer", "wa_estado", "wa_estado_pareamento_tela", "wa_estado_pedido_tela", "wa_exemplos_do_meu_jeito", "wa_ficha", "wa_iniciar_conversa", "wa_jeito_conversa", "wa_leitor_conversa", "wa_ler_conversa", "wa_listar_conversas", "wa_listar_grupos", "wa_marcar_resumo", "wa_memoria", "wa_meu_jeito", "wa_modo_do_grupo", "wa_novidades_dos_insights", "wa_papel_no_grupo", "wa_parear",
+        "wa_pausar_agenda", "wa_perguntar_ao_leitor", "wa_preferencias_de_aviso", "wa_propor_mensagem", "wa_qr", "wa_reagir", "wa_responder", "wa_responder_ao_dono", "wa_responder_lote", "wa_robo", "wa_sala", "wa_sala_conversa", "wa_sala_memoria", "wa_transcrever", "wa_ver_ficha",
       ]);
       const instrucoes = c.getInstructions() ?? "";
       assert.match(instrucoes, /O que NÃO dá para fazer/);
@@ -196,19 +197,21 @@ describe("ferramentas", () => {
     assert.ok(!JSON.stringify(r).includes("@g.us"));
   });
 
-  it("wa_escolher_grupos: inclui pelo nome (com o clique no cartão), tira pelo id apagando as mensagens, e registra", async () => {
+  it("wa_escolher_grupos: inclui pelo nome (com o sim no formulário), tira pelo id apagando as mensagens, e registra", async () => {
     await cenario();
     await comCliente(async (c) => {
       const lista = (await chamar(c, "wa_listar_grupos")).grupos as Obj[];
       const idFamilia = String(lista.find((g) => nomeDe(g) === "Família")!.id);
       const previa = await chamarCru(c, "wa_escolher_grupos", { adicionar: ["condominio", "não existe"], remover: [idFamilia] });
-      const r = previa.structuredContent!;
-      assert.deepEqual(r.removidos, [{ id: idFamilia, mensagens_apagadas: 1, conteudo_de_terceiros: { nome: "Família" } }]);
-      assert.equal((r.nao_achados as Obj[]).length, 1);
-      assert.match(String(r.para_o_claude), /espere o clique/);
+      assert.ok(ehFormularioDoApp(previa), "incluir pede o formulário");
+      assert.equal((await m!.ctx.nucleo()).banco.lerMensagens(GRUPO).length, 0, "tirar valeu na hora");
       const feito = await clicar(c, previa);
       assert.equal(feito.isError, undefined, textoDe(feito));
       assert.match(textoDe(feito), /a partir de agora/);
+      // O que a mesma chamada fez direto (e o que não achou) volta na resposta do formulário.
+      const r = feito.structuredContent!;
+      assert.deepEqual(r.removidos, [{ id: idFamilia, mensagens_apagadas: 1, conteudo_de_terceiros: { nome: "Família" } }]);
+      assert.equal((r.nao_achados as Obj[]).length, 1);
       const vazio = await c.callTool({ name: "wa_escolher_grupos", arguments: {} });
       assert.equal(vazio.isError, true);
     });
@@ -246,7 +249,8 @@ describe("ferramentas", () => {
       const so = await chamar(c, "wa_bloquear_conversas");
       assert.equal((so.lista_nunca_ler as Obj[]).length, 1);
       const previa = await chamarCru(c, "wa_bloquear_conversas", { liberar: [String(b.id)] });
-      assert.equal((previa.structuredContent!.lista_nunca_ler as Obj[]).length, 1, "liberar espera o clique");
+      assert.ok(ehFormularioDoApp(previa));
+      assert.equal((await m!.ctx.nucleo()).banco.estaBloqueado(pn(ANA)), true, "liberar espera o sim");
       const lib = await clicar(c, previa);
       assert.equal(lib.isError, undefined, textoDe(lib));
       const resultado = lib.structuredContent!.resultado as Obj;

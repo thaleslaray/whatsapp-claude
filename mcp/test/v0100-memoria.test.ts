@@ -427,7 +427,7 @@ describe("0.10.0: esquecer e apagar de verdade", () => {
     assert.deepEqual(banco.compromissos().map((x) => x.mensagem_id), ["B1", "B1"], "a do Beto fica");
   });
 
-  it("desconectar (wa_desconectar com clique) apaga o arquivo da memória", async () => {
+  it("desconectar (wa_desconectar com sim) apaga o arquivo da memória", async () => {
     m = await montar();
     await conectar(m);
     const { banco } = await m.ctx.nucleo();

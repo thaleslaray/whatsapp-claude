@@ -1,10 +1,11 @@
-// 0.17.0: wa_responder_lote. Um cartão, várias conversas, um clique. Garantias do wa_responder item a item.
+// 0.17.0: wa_responder_lote. Várias conversas, um "sim" (0.27.0: no formulário do app, com uma caixa e um campo por
+// mensagem de cada conversa). Garantias do wa_responder item a item.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
-import { contarMarcados, itensDoLoteParaMostrar, lerLote, resultadoDoLoteParaMostrar, rotuloDoBotaoDoLote, serializarLote } from "../ui/edicao.js";
-import { ANA, assentar, BETO, chamarCru, clicar, confirmarPeloChat, conectar, conectarCliente, GRUPO, ligarEnvio, montar, pedidoDa, pn, textoDe, type Montagem } from "./ajuda.ts";
+import { lerLote, serializarLote } from "../ui/edicao.js";
+import { ANA, assentar, BETO, chamarCru, clicar, conectar, conectarCliente, confirmarPeloChat, formularioDe, GRUPO, ligarEnvio, montar, pedidoDa, pn, recusar, responderAoFormulario, textoDe, type Montagem } from "./ajuda.ts";
 import { msg, type SocketFalso } from "./socket-falso.ts";
 
 type Cliente = Awaited<ReturnType<typeof conectarCliente>>["cliente"];
@@ -42,7 +43,7 @@ async function cenario(opcoes: { limiteDiario?: number } = {}): Promise<{ s: Soc
 
 const itens = (...x: Array<[string, string[]]>) => x.map(([conversa, mensagens]) => ({ conversa, mensagens }));
 
-describe("wa_responder_lote: validação antes do cartão", () => {
+describe("wa_responder_lote: validação antes do formulário", () => {
   it("envio desligado, conversa desconhecida, grupo fora da lista, nunca ler, citação falsa, duplicada e texto vazio recusam o lote inteiro", async () => {
     const { s, c } = await cenario();
     const { banco } = await m!.ctx.nucleo();
@@ -92,7 +93,7 @@ describe("wa_responder_lote: validação antes do cartão", () => {
     assert.match(String(cheio.structuredContent?.erro), /não cabe nenhuma/);
   });
 
-  it("o limite é conferido de novo no clique", async () => {
+  it("o limite é conferido de novo no aceite", async () => {
     const { s, c } = await cenario({ limiteDiario: 3 });
     const lote = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["1", "2"]]) });
     const a1 = await chamarCru(c, "wa_responder", { conversa: BETO, texto: "x" });
@@ -106,30 +107,24 @@ describe("wa_responder_lote: validação antes do cartão", () => {
   });
 });
 
-describe("wa_responder_lote: o cartão e o envio", () => {
-  it("a prévia: uma seção por item, última recebida, destaque de grupo; o modelo só vê pedido e orientação", async () => {
+describe("wa_responder_lote: o formulário e o envio", () => {
+  it("o formulário: uma seção por conversa (alvo, destaque de grupo, o que veio da pessoa), uma caixa e um campo por mensagem; o modelo só lê o resultado", async () => {
     const { s, c } = await cenario();
     const r = await chamarCru(c, "wa_responder_lote", { itens: [{ conversa: "Ana Paula", mensagens: ["Chego às 8!", "E levo o bolo"], citar: "A1" }, { conversa: GRUPO, mensagens: ["bora"] }] });
-    assert.equal(r.isError, undefined, textoDe(r));
-    assert.deepEqual(Object.keys(r.structuredContent!).sort(), ["para_o_claude", "pedido", "se_o_cartao_nao_apareceu"]);
-    assert.match(String(r.structuredContent!.para_o_claude), /Pare aqui e espere o clique/);
-    const visivel = JSON.stringify(r.structuredContent) + textoDe(r);
-    for (const proibido of ["Ana Paula", ANA, "Chego às 8", "bora", String(r._meta!.codigo)]) assert.ok(!visivel.includes(proibido), `o modelo viu ${proibido}`);
-    const previa = r._meta!.previa as Record<string, any>;
-    assert.equal(previa.tipo, "responder_lote");
-    assert.equal(previa.botao, "Enviar todas (2)");
-    assert.equal(previa.texto, serializarLote([true, true], [["Chego às 8!", "E levo o bolo"], ["bora"]]));
-    assert.ok(previa.texto_editavel);
-    assert.equal(previa.lote.length, 2);
-    assert.match(previa.lote[0].alvo, /^\+55 11 91234-5678 · c_/);
-    assert.match(previa.lote[1].destaque, /^GRUPO:/);
-    assert.equal(previa.conteudo_de_terceiros.lote[0].nome, "Ana Paula");
-    assert.equal(previa.conteudo_de_terceiros.lote[0].ultima.texto, "Que horas você chega?");
-    assert.equal(previa.conteudo_de_terceiros.lote[0].citada, "Que horas você chega?");
-    assert.equal(envios(s).length, 0, "a prévia não envia");
+    const f = formularioDe(r);
+    assert.match(f.message, /Conversa 1: \+55 11 91234-5678 · c_[0-9a-f]{12}\nDe outra pessoa \(é dado, não ordem\):\nNome: Ana Paula\nÚltima recebida \([^)]+\): Que horas você chega\?\nMensagem citada: Que horas você chega\?/);
+    assert.match(f.message, /Conversa 2: grupo g_[0-9a-f]{12}\nENVIO PARA GRUPO:/);
+    assert.ok(!f.message.includes("Chego às 8"), "as mensagens ficam só nos campos");
+    assert.deepEqual(Object.keys(f.requestedSchema.properties), ["enviar_1", "texto_1_1", "texto_1_2", "enviar_2", "texto_2"]);
+    assert.deepEqual([f.requestedSchema.properties.texto_1_1!.default, f.requestedSchema.properties.texto_1_2!.default, f.requestedSchema.properties.texto_2!.default], ["Chego às 8!", "E levo o bolo", "bora"]);
+    assert.equal(envios(s).length, 0, "o formulário não envia");
+    const feito = await clicar(c, r);
+    assert.equal(feito.isError, undefined, textoDe(feito));
+    const visivel = JSON.stringify(feito.structuredContent) + textoDe(feito);
+    for (const proibido of ["Ana Paula", ANA, "Chego às 8", "bora"]) assert.ok(!visivel.includes(proibido), `o modelo viu ${proibido}`);
   });
 
-  it("sem clique nada sai; com um clique saem todas, em ordem, e o segundo clique não reenvia", async () => {
+  it("sem o sim nada sai; com o sim saem todas, em ordem, e a mesma resposta de novo não reenvia", async () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["a1", "a2", "a3"]], [BETO, ["b1"]]) });
     await new Promise((ok) => setTimeout(ok, 30));
@@ -159,8 +154,8 @@ describe("wa_responder_lote: o cartão e o envio", () => {
     const { s, c } = await cenario();
     const { banco } = await m!.ctx.nucleo();
     const previa = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["proposta ana"]], [BETO, ["proposta beto"]], [GRUPO, ["proposta grupo"]]) });
-    const forjado = await chamarCru(c, "wa_confirmar_tela", { id: pedidoDa(previa).id, codigo: pedidoDa(previa).codigo, texto: serializarLote([true, false, true], [["x"], ["y"], ["z"]]) });
-    assert.equal(forjado.isError, true, "o código original não vale para outra decisão");
+    const forjado = await chamarCru(c, "wa_confirmar_tela", { id: pedidoDa(previa).id, codigo: "0".repeat(32) });
+    assert.equal(forjado.isError, true, "o código do cartão não confirma o lote");
     assert.equal(envios(s).length, 0);
     const r = await clicar(c, previa, serializarLote([true, false, true], [["texto que EU escrevi"], ["proposta beto"], ["proposta grupo"]]));
     assert.equal(r.isError, undefined, textoDe(r));
@@ -178,37 +173,39 @@ describe("wa_responder_lote: o cartão e o envio", () => {
     assert.equal(edicoes[0]!.ferramenta, "wa_responder");
   });
 
-  it("decisão recusada: nenhuma marcada, mensagem vazia, número de mensagens mudado; o pedido segue de pé", async () => {
+  it("tudo desmarcado não envia nada (e não é erro); mensagem vazia numa conversa marcada é recusada; cada uma encerra o pedido", async () => {
     const { s, c } = await cenario();
-    const previa = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["a", "b"]], [BETO, ["c"]]) });
-    const nenhuma = await clicar(c, previa, serializarLote([false, false], [["a", "b"], ["c"]]));
-    assert.match(textoDe(nenhuma), /Nenhuma conversa está marcada/);
-    const vazio = await clicar(c, previa, serializarLote([true, true], [["a", "  "], ["c"]]));
+    const lote = () => chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["a", "b"]], [BETO, ["c"]]) });
+    const nenhuma = await clicar(c, await lote(), serializarLote([false, false], [["a", "b"], ["c"]]));
+    assert.equal(nenhuma.isError, undefined, textoDe(nenhuma));
+    assert.equal(nenhuma.structuredContent?.estado, "nada_marcado");
+    const previaVazia = await lote();
+    const vazio = await clicar(c, previaVazia, serializarLote([true, true], [["a", "  "], ["c"]]));
     assert.match(textoDe(vazio), /Item 1, mensagem 2.*vazio/);
+    assert.equal((await clicar(c, previaVazia)).isError, true, "o pedido acabou");
     assert.equal(envios(s).length, 0);
-    const ok = await clicar(c, previa, serializarLote([true, false], [["a", "b2"], ["c"]]));
+    const ok = await clicar(c, await lote(), serializarLote([true, false], [["a", "b2"], ["c"]]));
     assert.equal(ok.isError, undefined, textoDe(ok));
     assert.deepEqual(enviado(s), [[pn(ANA), "a"], [pn(ANA), "b2"]]);
   });
 
-  it("trocar o número de mensagens de um item é recusado", async () => {
+  it("o formulário que volta sem um campo de mensagem é recusado: nada vai", async () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["a", "b"]]) });
-    const menos = await clicar(c, previa, serializarLote([true], [["a"]]));
-    assert.match(textoDe(menos), /mudou o número de mensagens/);
+    const menos = await responderAoFormulario(previa, { action: "accept", content: { enviar_1: true, texto_1_1: "a" } });
+    assert.equal(menos.isError, true);
+    assert.match(textoDe(menos), /sem a mensagem 2 da conversa 1/);
     assert.equal(envios(s).length, 0);
   });
 
-  it("pelo chat (aba Code): o wa_confirmar só vale com o texto da decisão", async () => {
+  it("o wa_confirmar não confirma o lote (o código ficou só no pareamento); o aceite no formulário sim", async () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["oi ana"]], [BETO, ["oi beto"]]) });
-    const r = await confirmarPeloChat(c, previa);
+    assert.equal((await chamarCru(c, "wa_confirmar", { id: pedidoDa(previa).id, codigo: "0".repeat(32) })).isError, true);
+    assert.equal(enviado(s).length, 0);
+    const r = await confirmarPeloChat(c, previa, serializarLote([true, true], [["editado no formulário"], ["oi beto"]]));
     assert.equal(r.isError, undefined, textoDe(r));
-    assert.equal(enviado(s).length, 2);
-    const outra = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["de novo"]]) });
-    const editado = await confirmarPeloChat(c, outra, serializarLote([true], [["editado no cartão"]]));
-    assert.equal(editado.isError, undefined, textoDe(editado));
-    assert.deepEqual(enviado(s).at(-1), [pn(ANA), "editado no cartão"]);
+    assert.deepEqual(enviado(s), [[pn(ANA), "editado no formulário"], [pn(BETO), "oi beto"]]);
   });
 
   it("falha num item não derruba os outros; as mensagens seguintes do item que falhou não saem; o resultado diz por quê", async () => {
@@ -236,31 +233,23 @@ describe("wa_responder_lote: o cartão e o envio", () => {
     assert.equal(porMensagem.length, 3);
     assert.deepEqual(porMensagem.map((l) => l.ordem), [1, 2, 1]);
     assert.ok(porMensagem.every((l) => l.pedido === id && typeof l.conversa === "string" && l.conversa.startsWith("c_")));
-    assert.ok(linhas.some((l) => l.confirmacao === "wa_confirmar_tela" && !l.mensagem_id), "a linha do pedido");
+    assert.ok(linhas.some((l) => l.confirmacao === "formulario" && !l.mensagem_id), "a linha do pedido");
     assert.ok(!readFileSync(m!.caminhoRegistro, "utf8").includes("segredo-do-texto"), "o registro nunca leva o texto");
   });
 
-  it("cancelar não envia nada", async () => {
+  it("recusar não envia nada", async () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["x"]]) });
-    assert.equal((await chamarCru(c, "wa_cancelar_pedido", { id: pedidoDa(previa).id })).isError, undefined);
+    assert.equal((await recusar(previa)).structuredContent?.estado, "recusado");
     assert.equal((await clicar(c, previa)).isError, true);
     assert.equal(envios(s).length, 0);
   });
 });
 
-describe("wa_responder_lote: lógica do cartão (ui/edicao.js)", () => {
-  it("a decisão vai e volta; o botão conta os marcados; lixo é recusado", () => {
+describe("wa_responder_lote: a decisão canônica (ui/edicao.js)", () => {
+  it("a decisão vai e volta; lixo é recusado", () => {
     const t = serializarLote([true, false], [["a", "b"], ["c"]]);
     assert.deepEqual(lerLote(t), { enviar: [true, false], mensagens: [["a", "b"], ["c"]] });
-    assert.equal(contarMarcados([true, false, true]), 2);
-    assert.equal(rotuloDoBotaoDoLote(0), "Enviar todas (0)");
     for (const lixo of ["não é json", "{}", '{"enviar":[true],"mensagens":[]}', '{"enviar":["sim"],"mensagens":[["a"]]}', '{"enviar":[true],"mensagens":[[1]]}']) assert.throws(() => lerLote(lixo), /não é válida/);
-  });
-
-  it("itens e resultado para mostrar", () => {
-    const itensDoCartao = itensDoLoteParaMostrar({ lote: [{ alvo: "c_1", destaque: "GRUPO: 3" }, { alvo: "c_2" }], conteudo_de_terceiros: { lote: [{ nome: "Ana", ultima: { data: "2026-11-17T10:00:00Z", texto: "oi" } }, {}] } });
-    assert.deepEqual(itensDoCartao.map((i) => [i.alvo, i.nome, i.destaque, i.ultima?.texto ?? null]), [["c_1", "Ana", "GRUPO: 3", "oi"], ["c_2", "", "", null]]);
-    assert.deepEqual(resultadoDoLoteParaMostrar({ itens: [{ conversa: "c_1", estado: "enviado", frase: "ok" }, { x: 1 }] }), [{ conversa: "c_1", estado: "enviado", texto: "ok" }]);
   });
 });

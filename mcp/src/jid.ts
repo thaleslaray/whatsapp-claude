@@ -30,6 +30,18 @@ export function numeroDe(jid: string | null | undefined): string | undefined {
   return /^\d{7,15}@s\.whatsapp\.net$/.test(n) ? n.split("@")[0] : undefined;
 }
 
+/**
+ * 0.26.1: o número em E.164, só dígitos (sem o "+"), a partir de dígitos ou de um número digitado. O WhatsApp guarda contas antigas do
+ * Brasil sem o nono dígito (`55 21 9654-3210`): celular do Brasil com 12 dígitos (o primeiro depois do DDD de 6 a 9) ganha o 9 depois
+ * do DDD; fixo (2 a 5), números com 13 dígitos e outros países ficam como estão. Fora de 7 a 15 dígitos: undefined.
+ */
+export function e164(numero: string | null | undefined): string | undefined {
+  const digitos = (numero ?? "").replace(/\D/g, "");
+  if (!/^\d{7,15}$/.test(digitos)) return undefined;
+  if (/^55[1-9]{2}[6-9]\d{7}$/.test(digitos)) return `${digitos.slice(0, 4)}9${digitos.slice(4)}`;
+  return digitos;
+}
+
 /** Jid de pessoa a partir de um número digitado (`+55 (11) 99999-1234`). undefined se não parece número. */
 export function jidDoNumero(texto: string): string | undefined {
   if (!/^\+?[\d\s().-]+$/.test(texto.trim())) return undefined;

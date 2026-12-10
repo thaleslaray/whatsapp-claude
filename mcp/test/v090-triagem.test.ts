@@ -175,7 +175,8 @@ describe("0.9.0: wa_listar_conversas com a triagem", () => {
     // O resumo exposto pela triagem tem só datas, tipo e o veredito.
     const { banco } = await m!.ctx.nucleo();
     const r = m!.ctx.triagem.daConversa(banco, pn(ANA));
-    assert.deepEqual(Object.keys(r).sort(), ["encerramento_provavel", "recebidas", "ultima_ts", "ultimo_tipo"]);
+    // 0.30.0, ticket 04: mais os sinais do provável automático, que são vereditos (contagem e sim/não), não texto.
+    assert.deepEqual(Object.keys(r).sort(), ["dono_escreveu", "encerramento_provavel", "marcas_de_propaganda", "recebidas", "ultima_minha_lida", "ultima_ts", "ultimo_tipo"]);
     assert.ok(!JSON.stringify(r).includes("valeu"));
   });
 });

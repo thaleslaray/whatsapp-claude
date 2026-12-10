@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileS
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { caminhoProibido, pastasPermitidasParaEnviar } from "../src/midia.ts";
-import { ANA, assentar, chamarCru, conectar, conectarCliente, ligarEnvio, montar, pn, textoDe, type Montagem } from "./ajuda.ts";
+import { ANA, assentar, chamarCru, conectar, conectarCliente, ehFormularioDoApp, ligarEnvio, montar, pn, textoDe, type Montagem } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 
 const MAC = { casa: "/Users/f", plataforma: "darwin" as const, protegidas: [] };
@@ -159,12 +159,11 @@ function arquivo(base: string, ...partes: string[]): string {
 }
 
 describe("0.16.0: wa_enviar_arquivo com a lista de permissão", () => {
-  it("arquivo em Documentos (e subpasta) mostra o cartão; fora das pastas, recusa sem cartão e sem o caminho na frase", async () => {
+  it("arquivo em Documentos (e subpasta) abre o formulário; fora das pastas, recusa sem formulário e sem o caminho na frase", async () => {
     const { c, m } = await cenario();
     for (const p of [arquivo(m.dir, "Documents", "a.pdf"), arquivo(m.dir, "Pictures", "viagem", "2026", "b.pdf"), arquivo(m.dir, "Downloads", "WhatsApp Claude", "c.pdf")]) {
       const r = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: p });
-      assert.equal(r.isError, undefined, textoDe(r));
-      assert.equal(typeof r.structuredContent!.pedido, "string");
+      assert.ok(ehFormularioDoApp(r), textoDe(r));
     }
     const fora = arquivo(m.dir, "projeto", "relatorio.pdf");
     const r = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: fora });
@@ -172,6 +171,7 @@ describe("0.16.0: wa_enviar_arquivo com a lista de permissão", () => {
     assert.match(textoDe(r), FORA);
     assert.ok(!textoDe(r).includes(m.dir) && !textoDe(r).includes("relatorio"), "a frase não repete o caminho");
     assert.equal(r._meta, undefined, "sem prévia");
+    assert.ok(!ehFormularioDoApp(r));
   });
 
   it("link simbólico em Documentos que aponta para fora não vale; link de fora que aponta para dentro vale (vale o real)", async () => {

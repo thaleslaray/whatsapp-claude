@@ -7,10 +7,13 @@
 
 import { normalizeMessageContent, proto, toNumber, type WAMessage } from "@whiskeysockets/baileys";
 import type { MensagemGuardada, MidiaMeta, TipoMensagem } from "./banco.ts";
+import type { EnqueteGuardada } from "./eventos.ts";
 import { ehIndividual, ehLid, normalizar, numeroDe } from "./jid.ts";
 import { enderecoDeMidiaValido, MAXIMO_DE_MIDIA_BYTES } from "./midia.ts";
 
 const MAXIMO_DE_TEXTO = 20_000;
+/** 0.30.0, ticket 01: quantas pessoas mencionadas se guardam por mensagem. */
+const MAXIMO_DE_MENCOES = 100;
 const corta = (t: string | null | undefined, n: number): string | undefined => (t ? t.slice(0, n) : undefined);
 
 /** Data da mensagem em ms; undefined se inválida ou mais de 5 min no futuro (Nod whatsapp.ts:269-276). */
@@ -119,6 +122,29 @@ export function autorDaMensagem(msg: WAMessage, grupo: boolean): { de_mim: boole
   return { de_mim: false, ...(numero ? { numero } : {}) };
 }
 
+type ConteudoNormalizado = NonNullable<ReturnType<typeof normalizeMessageContent>>;
+function contextoDaMensagem(c: ConteudoNormalizado) {
+  return (
+    c.extendedTextMessage?.contextInfo ??
+    c.imageMessage?.contextInfo ??
+    c.videoMessage?.contextInfo ??
+    c.audioMessage?.contextInfo ??
+    c.stickerMessage?.contextInfo ??
+    c.locationMessage?.contextInfo ??
+    c.liveLocationMessage?.contextInfo ??
+    c.contactMessage?.contextInfo ??
+    c.contactsArrayMessage?.contextInfo ??
+    c.documentMessage?.contextInfo
+  );
+}
+
+/** 0.23.0, ticket 04: os jids mencionados na mensagem (`mentionedJid`), como vieram (a sala vê se o dono foi mencionado). */
+export function mencoesDaMensagem(msg: WAMessage): string[] {
+  const c = normalizeMessageContent(msg.message);
+  if (!c) return [];
+  return (contextoDaMensagem(c)?.mentionedJid ?? []).filter((j): j is string => typeof j === "string").slice(0, 100);
+}
+
 /** Converte; devolve null para o que não é conversa (reação, aviso de protocolo, chave de grupo, mensagem vazia...). */
 export function converterMensagem(msg: WAMessage, opcoes: { ts: number; grupo: boolean }): MensagemGuardada | null {
   const id = msg.key.id;
@@ -132,6 +158,7 @@ export function converterMensagem(msg: WAMessage, opcoes: { ts: number; grupo: b
   let tipo: TipoMensagem = "texto";
   let texto: string | undefined = c.conversation ?? c.extendedTextMessage?.text ?? undefined;
   let midia: MidiaMeta | undefined;
+  let enquete: EnqueteGuardada | undefined;
   if (c.imageMessage) {
     tipo = "imagem";
     texto = c.imageMessage.caption ?? undefined;
@@ -160,27 +187,31 @@ export function converterMensagem(msg: WAMessage, opcoes: { ts: number; grupo: b
     texto = c.contactMessage?.displayName ?? c.contactsArrayMessage?.displayName ?? undefined;
   } else if (c.pollCreationMessage || c.pollCreationMessageV2 || c.pollCreationMessageV3) {
     tipo = "enquete";
-    texto = (c.pollCreationMessage ?? c.pollCreationMessageV2 ?? c.pollCreationMessageV3)?.name ?? undefined;
+    const p = c.pollCreationMessage ?? c.pollCreationMessageV2 ?? c.pollCreationMessageV3;
+    texto = p?.name ?? undefined;
+    // 0.21.0: as opções e o segredo da enquete (sem ele os votos não abrem). O segredo fica só na linha cifrada.
+    const opcoes = (p?.options ?? []).map((o) => (o.optionName ?? "").slice(0, 100)).filter((o) => o !== "").slice(0, 12);
+    const segredo = segredoDaMensagem(msg.message, c);
+    if (opcoes.length > 0) enquete = { opcoes, escolhas: typeof p?.selectableOptionsCount === "number" ? p.selectableOptionsCount : 0, ...(segredo ? { segredo } : {}) };
   }
   if (!texto && !midia && tipo === "texto") return null;
 
-  const contexto =
-    c.extendedTextMessage?.contextInfo ??
-    c.imageMessage?.contextInfo ??
-    c.videoMessage?.contextInfo ??
-    c.audioMessage?.contextInfo ??
-    c.stickerMessage?.contextInfo ??
-    c.locationMessage?.contextInfo ??
-    c.liveLocationMessage?.contextInfo ??
-    c.contactMessage?.contextInfo ??
-    c.contactsArrayMessage?.contextInfo ??
-    c.documentMessage?.contextInfo;
+  const contexto = contextoDaMensagem(c);
   let citada: MensagemGuardada["citada"];
   if (contexto?.stanzaId) {
     const q = normalizeMessageContent(contexto.quotedMessage);
     const textoCitado = q?.conversation ?? q?.extendedTextMessage?.text ?? q?.imageMessage?.caption ?? q?.videoMessage?.caption ?? q?.documentMessage?.caption;
-    citada = { id: contexto.stanzaId.slice(0, 100), ...(textoCitado ? { texto: textoCitado.slice(0, 200) } : {}) };
+    // 0.30.0, ticket 01: quem escreveu a citada (o `participant` da citação, número ou LID), como veio; o transporte diz se é o dono.
+    const autor = contexto.participant ? normalizar(contexto.participant) : undefined;
+    citada = { id: contexto.stanzaId.slice(0, 100), ...(textoCitado ? { texto: textoCitado.slice(0, 200) } : {}), ...(autor && ehIndividual(autor) ? { autor } : {}) };
   }
+  // 0.30.0, ticket 01: as menções (o transporte completa o número e o dono), o "@todos" e a menção a outro grupo.
+  const mencoes = [...new Set((contexto?.mentionedJid ?? []).filter((j): j is string => typeof j === "string").map((j) => normalizar(j)))]
+    .filter((j) => ehIndividual(j))
+    .slice(0, MAXIMO_DE_MENCOES)
+    .map((jid) => ({ jid }));
+  const semJid = typeof contexto?.nonJidMentions === "number" && contexto.nonJidMentions > 0 ? contexto.nonJidMentions : undefined;
+  const mencionaGrupo = (contexto?.groupMentions ?? []).length > 0;
 
   const deMim = msg.key.fromMe === true;
   let remetente: MensagemGuardada["remetente"];
@@ -204,5 +235,32 @@ export function converterMensagem(msg: WAMessage, opcoes: { ts: number; grupo: b
     ...(citada ? { citada } : {}),
     ...(remetente ? { remetente } : {}),
     ...(participante ? { participante } : {}),
+    ...(enquete ? { enquete } : {}),
+    ...(mencoes.length > 0 ? { mencoes } : {}),
+    ...(semJid !== undefined ? { menciona_todos: true as const, mencoes_sem_jid: semJid } : {}),
+    ...(mencionaGrupo ? { menciona_grupo: true as const } : {}),
   };
+}
+
+/** 0.21.0: o `messageSecret` (base64) de uma mensagem, na camada de fora ou na de dentro (mensagem temporária). */
+function segredoDaMensagem(bruta: Conteudo, normalizada: Conteudo): string | undefined {
+  const s = bruta?.messageContextInfo?.messageSecret ?? normalizada?.messageContextInfo?.messageSecret;
+  return s && s.length > 0 ? Buffer.from(s).toString("base64") : undefined;
+}
+
+/** 0.21.0: uma reação (emoji vazio = tirou) e a chave da mensagem alvo. null para o resto. */
+export function reacaoDaMensagem(msg: WAMessage): { alvo: string; emoji: string; ts?: number } | null {
+  const r = normalizeMessageContent(msg.message)?.reactionMessage;
+  const alvo = r?.key?.id;
+  if (!r || !alvo) return null;
+  const ts = r.senderTimestampMs === undefined || r.senderTimestampMs === null ? undefined : Number(toNumber(r.senderTimestampMs as Parameters<typeof toNumber>[0]));
+  return { alvo: alvo.slice(0, 100), emoji: (r.text ?? "").slice(0, 20), ...(ts !== undefined && Number.isFinite(ts) && ts > 0 ? { ts } : {}) };
+}
+
+/** 0.21.0: um voto de enquete (ainda cifrado) e o id da enquete. null para o resto. */
+export function votoDaMensagem(msg: WAMessage): { enquete: string; voto: proto.Message.IPollEncValue } | null {
+  const v = normalizeMessageContent(msg.message)?.pollUpdateMessage;
+  const id = v?.pollCreationMessageKey?.id;
+  if (!v || !id || !v.vote) return null;
+  return { enquete: id.slice(0, 100), voto: v.vote };
 }

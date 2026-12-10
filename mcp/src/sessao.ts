@@ -132,4 +132,11 @@ export class Sessao {
     const numero = id ? id.split("@")[0]!.split(":")[0]! : undefined;
     return { numero: numero && /^\d{7,15}$/.test(numero) ? numero : undefined, nome: c?.me?.name?.slice(0, 200) };
   }
+
+  /** 0.30.0, ticket 01: o LID da conta do dono (`creds.me.lid`, sem o aparelho), para reconhecer a menção a ele. Nunca sai para o modelo. */
+  async lidDoDono(): Promise<string | undefined> {
+    const lid = (await this.lerCredenciais())?.me?.lid;
+    const usuario = typeof lid === "string" ? lid.split("@")[0]!.split(":")[0]! : "";
+    return /^\d{5,20}$/.test(usuario) && lid!.endsWith("@lid") ? `${usuario}@lid` : undefined;
+  }
 }

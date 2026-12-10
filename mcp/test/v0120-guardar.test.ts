@@ -81,7 +81,7 @@ describe("0.12.0: o aprendizado some com a conversa", () => {
     assert.equal(banco.regras().length, 0);
   });
 
-  it("wa_desconectar (clique) leva o aprendizado; o modo volta ligado com o config", async () => {
+  it("wa_desconectar (sim) leva o aprendizado; o modo volta ligado com o config", async () => {
     m = await montar({ agora: () => AGORA });
     await conectar(m);
     const { banco } = await m.ctx.nucleo();

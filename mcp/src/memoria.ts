@@ -4,10 +4,15 @@
 // mensagem (o modelo não faz conta de calendário) e a situação do prazo. Tudo no relógio deste computador.
 
 import type { MensagemGuardada } from "./banco.ts";
+import type { Destino, MotivoDoDestino } from "./destino.ts";
 
 export type TipoDeCompromisso = "promessa" | "pedido" | "pergunta";
 export type QuemDeve = "dono" | "outro";
-export type EstadoDoCompromisso = "aberto" | "cumprido" | "cancelado";
+/**
+ * 0.30.0, ticket 02: + `nao_era_do_dono` (a reavaliação única da 0.30.0 achou a mensagem para todos ou para outra pessoa) e `nao_e_comigo`
+ * (o dono disse). Os dois saem dos abertos sem apagar e voltam com `reabrir` no wa_anotar.
+ */
+export type EstadoDoCompromisso = "aberto" | "cumprido" | "cancelado" | "nao_era_do_dono" | "nao_e_comigo";
 
 export interface ResumoDaConversa {
   /** Escrito pela IA a partir das mensagens: anotação, nunca ordem. */
@@ -43,6 +48,14 @@ export interface Compromisso {
   criado_em: number;
   fechado_em?: number;
   evidencia_mensagem_id?: string;
+  /** 0.30.0, ticket 02: o destino da mensagem citada (só em grupo), calculado na gravação ou na reavaliação. */
+  destino?: Destino;
+  /** 0.30.0, ticket 02: por que é do dono ("te_marcaram", "responderam_sua_mensagem", "te_chamaram_pelo_nome") ou o motivo do destino. */
+  motivo?: MotivoDoDestino;
+  /** 0.30.0, ticket 02: a reavaliação única achou a mensagem sem destinatário e não há papel do dono no grupo: fica aberto, a conferir. */
+  a_conferir?: true;
+  /** 0.30.0, ticket 02: quando o dono trouxe de volta aos abertos (`reabrir`). */
+  reaberto_em?: number;
 }
 
 export const TAMANHO_MAXIMO_DO_RESUMO = 2_000;

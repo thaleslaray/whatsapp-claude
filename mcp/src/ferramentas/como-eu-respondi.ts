@@ -19,7 +19,7 @@ import type { Contexto } from "../contexto.ts";
 import { chaveDoTipo, TAMANHO_MAXIMO_DO_TIPO, termosParaParecidas, UM_DIA_MS } from "../jeito.ts";
 import { textosDaResposta, type Par } from "../pares.ts";
 import { caberNoTeto, registrarLeitura, respostaJson } from "../respostas.ts";
-import { FRASE_DO_DESLIGADO } from "./jeito.ts";
+import { entradaFixadaDoJeito, FRASE_DO_DESLIGADO } from "./jeito.ts";
 import { AVISO_TERCEIROS } from "./leitura.ts";
 
 /** A pergunta sai com até isto de caracteres. */
@@ -64,13 +64,16 @@ export function registrarComoEuRespondi(server: McpServer, ctx: Contexto): void 
         })
         .refine((v) => v.conversa === undefined || v.tipo === undefined, { message: "Passe `conversa` ou `tipo`, não os dois." }),
     },
-    async ({ pergunta, conversa, tipo, so_grupos, limite, incluir_rascunhos_da_ia }) => {
+    async ({ pergunta, conversa, tipo, so_grupos, limite, incluir_rascunhos_da_ia }, chamada) => {
       const { banco } = await ctx.nucleo();
+      // 0.26.0: no turno do atendente e do leitor de grupos, só a conversa do turno (o servidor fixa; outra ou `tipo` recusam).
+      const fixada = entradaFixadaDoJeito(ctx, banco, chamada, { conversa, tipo });
       if (!banco.aprendizadoLigado()) return respostaJson({ ligado: false, para_o_claude: FRASE_DO_DESLIGADO });
       const agora = ctx.agora();
       const tipos = banco.tiposDasConversas();
       let alvo: EntradaIndice[];
-      if (conversa !== undefined) alvo = [banco.resolver(conversa)];
+      if (fixada !== undefined) alvo = [fixada];
+      else if (conversa !== undefined) alvo = [banco.resolver(conversa)];
       else {
         alvo = banco.listarConversas();
         if (tipo !== undefined) alvo = alvo.filter((e) => tipos[e.jid] !== undefined && chaveDoTipo(tipos[e.jid]!) === chaveDoTipo(tipo));

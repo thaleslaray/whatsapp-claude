@@ -37,7 +37,7 @@ describe("mcpb/manifest.json", () => {
   });
 
   it("a versão é a mesma no manifest, no package.json (e no lock), no versao.ts e no rodapé do cartão", () => {
-    assert.equal(manifesto.version, "0.19.0");
+    assert.equal(manifesto.version, "0.30.1");
     assert.equal(pacote.version, manifesto.version);
     assert.equal(bloqueio.version, manifesto.version);
     assert.equal(bloqueio.packages[""].version, manifesto.version);
@@ -46,7 +46,14 @@ describe("mcpb/manifest.json", () => {
   });
 
   it("três campos: o limite de respostas por dia (1 a 200, padrão 30), desde a 0.7.0 o de conversas novas por dia (0 a 20, padrão 5) e o idioma da transcrição (padrão pt); nenhum secreto (a chave vai para o cofre do sistema, sem campo)", () => {
-    assert.deepEqual(Object.keys(manifesto.user_config), ["WA_LIMITE_DIARIO", "WA_LIMITE_NOVAS_CONVERSAS", "WA_IDIOMA_TRANSCRICAO", "WA_PEDIDOS_DE_HISTORICO_POR_DIA"]);
+    assert.deepEqual(Object.keys(manifesto.user_config), ["WA_LIMITE_DIARIO", "WA_LIMITE_NOVAS_CONVERSAS", "WA_IDIOMA_TRANSCRICAO", "WA_PEDIDOS_DE_HISTORICO_POR_DIA", "WA_CAMINHO_DO_CLAUDE", "WA_PASTA_DO_ROBO", "WA_HORAS_DE_SILENCIO", "WA_LIMITE_DE_AVISOS", "WA_HORAS_PARA_COBRAR", "WA_REGUA_DE_CERTEZA", "WA_ATENDER_DESCONHECIDOS", "WA_LIMITE_NOVAS_ATENDIDAS", "WA_PROTOCOLO"]);
+    // 0.27.0, ticket 03: o campo do protocolo. Vazio (o padrão) serve as duas eras; "2025" volta a servir só a de 2025.
+    const protocolo = manifesto.user_config.WA_PROTOCOLO;
+    assert.deepEqual([protocolo.type, protocolo.default, protocolo.required], ["string", "", false]);
+    assert.notEqual(protocolo.sensitive, true);
+    assert.match(protocolo.title, /^[\x20-\x7e]+$/);
+    assert.match(protocolo.description, /2025/);
+    assert.match(protocolo.description, /2026/);
     const idioma = manifesto.user_config.WA_IDIOMA_TRANSCRICAO;
     assert.equal(idioma.type, "string");
     assert.equal(idioma.default, "pt");
@@ -81,6 +88,15 @@ describe("mcpb/manifest.json", () => {
       WA_LIMITE_NOVAS_CONVERSAS: "${user_config.WA_LIMITE_NOVAS_CONVERSAS}",
       WA_IDIOMA_TRANSCRICAO: "${user_config.WA_IDIOMA_TRANSCRICAO}",
       WA_PEDIDOS_DE_HISTORICO_POR_DIA: "${user_config.WA_PEDIDOS_DE_HISTORICO_POR_DIA}",
+      WA_CAMINHO_DO_CLAUDE: "${user_config.WA_CAMINHO_DO_CLAUDE}",
+      WA_HORAS_DE_SILENCIO: "${user_config.WA_HORAS_DE_SILENCIO}",
+      WA_LIMITE_DE_AVISOS: "${user_config.WA_LIMITE_DE_AVISOS}",
+      WA_HORAS_PARA_COBRAR: "${user_config.WA_HORAS_PARA_COBRAR}",
+      WA_REGUA_DE_CERTEZA: "${user_config.WA_REGUA_DE_CERTEZA}",
+      WA_ATENDER_DESCONHECIDOS: "${user_config.WA_ATENDER_DESCONHECIDOS}",
+      WA_LIMITE_NOVAS_ATENDIDAS: "${user_config.WA_LIMITE_NOVAS_ATENDIDAS}",
+      WA_PASTA_DO_ROBO: "${user_config.WA_PASTA_DO_ROBO}",
+      WA_PROTOCOLO: "${user_config.WA_PROTOCOLO}",
       WA_INSTALACAO: "extensao",
     });
   });

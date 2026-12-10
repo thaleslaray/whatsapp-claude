@@ -4,9 +4,9 @@
 // traz a chave (hex ou base64), uma chave privada das credenciais, um número de telefone inteiro ou um jid.
 //
 // Genérico: percorre `listTools()` e `listPrompts()`. Ferramenta nova com argumento obrigatório: acrescente em ARGUMENTOS_DE_EXEMPLO.
-// Fase 2: o cenário "conectado com dados" também liga o envio e responde com cliques de verdade (wa_confirmar_tela), e
-// guarda uma mídia com chave e caminho: nem a chave nem o caminho da mídia podem sair. O que vai no `_meta` (para o
-// cartão) também é conferido.
+// Fase 2: o cenário "conectado com dados" também liga o envio e responde com aceites de verdade (0.27.0: no formulário
+// do app, que também é conferido), e guarda uma mídia com chave e caminho: nem a chave nem o caminho da mídia podem sair.
+// O que vai no `_meta` (para o cartão do pareamento) também é conferido.
 
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import type { Cofre } from "../src/cofre.ts";
 import { trocarSaidaDoLog } from "../src/log.ts";
 import { esquecerSegredos } from "../src/segredos.ts";
-import { ANA, assentar, BETO, CHAVE_TESTE, conectar, conectarCliente, DONO, GRUPO, montar, pn, type Montagem } from "./ajuda.ts";
+import { ANA, assentar, BETO, chamarCru, CHAVE_TESTE, clicar, conectar, conectarCliente, DONO, GRUPO, montar, pn, type Montagem } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 
 const ARGUMENTOS_DE_EXEMPLO: Record<string, Array<Record<string, unknown>>> = {
@@ -107,8 +107,33 @@ ARGUMENTOS_DE_EXEMPLO.wa_conferir_rascunho = [
 ARGUMENTOS_DE_EXEMPLO.wa_meu_jeito!.push({ tipo_de_mensagem: "resposta" }, { conversa: GRUPO, tipo_de_mensagem: "aviso" }, { tipo: `cliente ${ANA}`, tipo_de_mensagem: "pergunta" });
 ARGUMENTOS_DE_EXEMPLO.wa_exemplos_do_meu_jeito!.push({ conversa: GRUPO, tipo_de_mensagem: "aviso" }, { conversa: ANA, tipo_de_mensagem: "qualquer", quantos: 3 });
 ARGUMENTOS_DE_EXEMPLO.wa_aprender!.push({ propor: [{ candidato: "cand_00000000" }] });
+// 0.24.0, ticket 01: as duas ferramentas do robô principal (fora de um turno dele, recusam sem tocar em nada).
+ARGUMENTOS_DE_EXEMPLO.wa_perguntar_ao_leitor = [{ pergunta: `o que a Ana pediu? ${ANA}` }];
+ARGUMENTOS_DE_EXEMPLO.wa_propor_mensagem = [{ para: ANA, texto: "segredo de teste" }, { para: GRUPO, texto: "para o grupo" }, { para: "Ana", texto: "x" }];
+// 0.26.0, ticket 04: o modo de um grupo (nome e jid de grupo; "trabalho" mostra cartão), as novidades dos grupos de insight e a entrega
+// do resumo (fora do turno do robô, recusa sem tocar em nada).
+ARGUMENTOS_DE_EXEMPLO.wa_modo_do_grupo = [{ grupo: "Família", modo: "insight" }, { grupo: GRUPO, modo: "trabalho" }, { grupo: "g_000000000000", modo: "insight" }];
+ARGUMENTOS_DE_EXEMPLO.wa_novidades_dos_insights = [{}, { grupo: "Família" }, { grupo: GRUPO }];
+// 0.30.0, ticket 03: o papel do dono num grupo (nome e jid de grupo, texto com número recusado, ver e apagar).
+ARGUMENTOS_DE_EXEMPLO.wa_papel_no_grupo = [{ grupo: "Família", papel: "eu cuido do financeiro" }, { grupo: GRUPO, papel: `ligue ${ANA}` }, { grupo: GRUPO }, { grupo: "g_000000000000", apagar: true }];
+// 0.30.0, ticket 05: a calibração (separar, ver um lote, rotular com resposta estranha e certa, medir; grupo pelo nome e pelo jid).
+ARGUMENTOS_DE_EXEMPLO.wa_calibrar = [{ modo: "separar" }, { modo: "separar", grupos: [GRUPO, "Família"], semente: 2 }, { modo: "separar", lote: 1 }, { modo: "rotular", lote: 1, respostas: `1 ${ANA}` }, { modo: "rotular", lote: 1, respostas: "1" }, { modo: "medir" }];
+ARGUMENTOS_DE_EXEMPLO.wa_entregar_resumo_de_insights = [{ texto: `resumo com ${ANA}` }, { texto: "x", grupo: GRUPO }];
 // 0.15.0: a ferramenta dos contatos.
 ARGUMENTOS_DE_EXEMPLO.wa_atualizar_contatos = [{}];
+// 0.22.0, ticket 05: marcar conversa para cobrar (por número, que não pode sair) e as preferências de aviso.
+ARGUMENTOS_DE_EXEMPLO.wa_cobrar_resposta = [{}, { conversa: ANA }, { conversa: ANA, desmarcar: true }, { conversa: GRUPO }];
+ARGUMENTOS_DE_EXEMPLO.wa_preferencias_de_aviso = [
+  { acao: "ver" },
+  { acao: "pausar_avisos", horas: 1 },
+  { acao: "retomar_avisos" },
+  { acao: "desligar_tipo", tipo: "ligacao_perdida" },
+  { acao: "ligar_tipo", tipo: "ligacao_perdida" },
+  { acao: "marcar_para_cobrar", conversa: ANA },
+  { acao: "desmarcar_para_cobrar", conversa: ANA },
+  { acao: "pausar_agendas" },
+  { acao: "retomar_agendas" },
+];
 
 /** A chave e o caminho de uma mídia guardada: ficam no banco cifrado e nunca podem sair. */
 const CHAVE_DA_MIDIA = Buffer.from("chave-de-midia-de-teste-32-bytes").toString("base64");
@@ -207,27 +232,22 @@ describe("anti-vazamento: chave, credenciais e números não saem em lugar nenhu
       const { cliente, fechar } = await conectarCliente(alvo.ctx);
       try {
         const { tools } = await cliente.listTools();
-        assert.equal(tools.length, 38);
+        assert.equal(tools.length, 64); // 0.30.0, ticket 03: + wa_papel_no_grupo. Ticket 05: + wa_calibrar.
         saidas.push(JSON.stringify(tools), cliente.getInstructions() ?? "");
         for (const p of (await cliente.listPrompts()).prompts) saidas.push(JSON.stringify(await cliente.getPrompt({ name: p.name, arguments: {} })));
         if (cenario === "conectado com dados") {
-          // Cliques de verdade: liga o envio e responde à Ana citando a mensagem dela.
-          const clicar = async (r: { structuredContent?: unknown; _meta?: unknown }) => {
-            const id = (r.structuredContent as { pedido?: string }).pedido!;
-            const codigo = (r._meta as { codigo?: string }).codigo!;
-            return cliente.callTool({ name: "wa_confirmar_tela", arguments: { id, codigo } });
-          };
-          const envio = await cliente.callTool({ name: "wa_envio", arguments: { ligar: true } });
-          saidas.push(JSON.stringify(envio), JSON.stringify(await clicar(envio)));
-          const resposta = await cliente.callTool({ name: "wa_responder", arguments: { conversa: ANA, texto: "minha resposta" } });
+          // Aceites de verdade no formulário (0.27.0): liga o envio e responde à Ana.
+          const envio = await chamarCru(cliente, "wa_envio", { ligar: true });
+          saidas.push(JSON.stringify(envio), JSON.stringify(await clicar(cliente, envio)));
+          const resposta = await chamarCru(cliente, "wa_responder", { conversa: ANA, texto: "minha resposta" });
           saidas.push(JSON.stringify(resposta));
-          const enviada = await clicar(resposta);
+          const enviada = await clicar(cliente, resposta);
           assert.equal(enviada.isError, undefined, JSON.stringify(enviada));
           saidas.push(JSON.stringify(enviada));
         }
         for (const ferramenta of tools) {
           for (const args of ARGUMENTOS_DE_EXEMPLO[ferramenta.name] ?? [{}]) {
-            const r = await cliente.callTool({ name: ferramenta.name, arguments: args });
+            const r = await chamarCru(cliente, ferramenta.name, args);
             saidas.push(JSON.stringify(r));
             // As consultas do cartão não abrem o banco: respondem "inexistente" mesmo sem chave.
             const semBanco = ["wa_estado_pedido_tela", "wa_estado_pareamento_tela"].includes(ferramenta.name);
@@ -273,7 +293,7 @@ describe("segredos só entram por onde devem", () => {
   });
 
   it("o código só lê estas variáveis de ambiente, e nada de .env", () => {
-    const permitidas = new Set(["WA_DADOS_DIR", "WA_LOGS_DIR", "WA_TESTE_CHAVE", "WA_INSTALACAO", "WA_PROTOCOLO", "WA_LIMITE_DIARIO", "WA_LIMITE_NOVAS_CONVERSAS", "WA_IDIOMA_TRANSCRICAO", "WA_PEDIDOS_DE_HISTORICO_POR_DIA", "WA_TESTE_SOCKET", "WA_SEM_ON_DEMAND_READY", "WA_APARELHO_DESKTOP", "WA_LEITURA_LOCAL", "SystemRoot", "windir"]);
+    const permitidas = new Set(["WA_DADOS_DIR", "WA_LOGS_DIR", "WA_TESTE_CHAVE", "WA_INSTALACAO", "WA_PROTOCOLO", "WA_LIMITE_DIARIO", "WA_LIMITE_NOVAS_CONVERSAS", "WA_IDIOMA_TRANSCRICAO", "WA_PEDIDOS_DE_HISTORICO_POR_DIA", "WA_HORAS_DE_SILENCIO", "WA_LIMITE_DE_AVISOS", "WA_HORAS_PARA_COBRAR", "WA_REGUA_DE_CERTEZA", "WA_ATENDER_DESCONHECIDOS", "WA_LIMITE_NOVAS_ATENDIDAS", "WA_PASTA_DO_ROBO", "WA_TESTE_SOCKET", "WA_SEM_ON_DEMAND_READY", "WA_APARELHO_DESKTOP", "WA_LEITURA_LOCAL", "WA_CAMINHO_DO_CLAUDE", "WA_SO_LEITOR", "WA_TOKEN_DO_TURNO", "SystemRoot", "windir", "PATH", "Path", "APPDATA", "ProgramFiles", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
     for (const { caminho, texto } of fontes) {
       for (const m of texto.matchAll(/\benv\.([A-Za-z_][A-Za-z0-9_]*)/g)) assert.ok(permitidas.has(m[1]!), `${caminho} lê ${m[1]}`);
       for (const m of texto.matchAll(/["'`](WA_[A-Z_]+)["'`]/g)) assert.ok(permitidas.has(m[1]!), `${caminho} usa ${m[1]}`);

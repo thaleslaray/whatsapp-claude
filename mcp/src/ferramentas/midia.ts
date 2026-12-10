@@ -1,10 +1,10 @@
 // 0.7.0, parte 2: mídia (decisão do dono, 13/11/2026).
-// - wa_abrir_midia (direta, sem cartão, no registro de ações): baixa e decifra a mídia de uma mensagem guardada. Imagem
+// - wa_abrir_midia (direta, sem formulário, no registro de ações): baixa e decifra a mídia de uma mensagem guardada. Imagem
 //   pequena volta como bloco de imagem do MCP (o modelo vê) e também fica em arquivo; o resto fica só em arquivo, em
 //   Downloads/WhatsApp Claude, SEM cifra (o dono pediu para abrir). Teto de 100 aberturas por dia.
-// - wa_enviar_arquivo (cartão): manda um arquivo deste computador para uma conversa que já existe ou um grupo escolhido.
-//   O cartão mostra o caminho REAL inteiro; a legenda é editável, com o código preso ao texto (regra A1). O arquivo é
-//   conferido de novo no clique (tamanho, data e sha256): mudou depois da prévia, não sai.
+// - wa_enviar_arquivo (formulário): manda um arquivo deste computador para uma conversa que já existe ou um grupo escolhido.
+//   O formulário mostra o caminho REAL inteiro; a legenda é editável, no campo do formulário (0.27.0). O arquivo é
+//   conferido de novo no sim (tamanho, data e sha256): mudou depois da prévia, não sai.
 // Gancho da parte 3 (transcrição, wa_transcrever em transcrever.ts): `audioDecifrado` entrega o áudio decifrado como
 // Buffer, sem baixar de novo o que este processo já abriu.
 
@@ -149,7 +149,7 @@ interface CorpoArquivo {
   mimetype: string;
   nome: string;
   legenda: string;
-  /** 0.18.0: só na figurinha (conferida pelo contêiner WebP antes do cartão). */
+  /** 0.18.0: só na figurinha (conferida pelo contêiner WebP antes do formulário). */
   animada?: boolean;
 }
 
@@ -266,10 +266,11 @@ export function registrarMidia(server: McpServer, ctx: Contexto): void {
     "wa_enviar_arquivo",
     { destrutiva: false, idempotente: false },
     {
-      title: "Enviar um arquivo no WhatsApp (com clique)",
+      title: "Enviar um arquivo no WhatsApp (com o sim do dono)",
       description:
-        "Prepara o envio de um arquivo DESTE computador (caminho completo) para uma conversa que já existe ou um grupo ESCOLHIDO e mostra a prévia num cartão, " +
-        "com para quem, o nome, o tipo, o tamanho e o caminho real do arquivo; a legenda (opcional) o dono pode editar. Envia SÓ depois do clique. " +
+        "Prepara o envio de um arquivo DESTE computador (caminho completo) para uma conversa que já existe ou um grupo ESCOLHIDO e pede o sim do dono no formulário do app, " +
+        "com para quem, o nome, o tipo, o tamanho e o caminho real do arquivo; a legenda (opcional) vem preenchida e o dono pode editar. Envia SÓ depois do sim. " +
+        "O dono confirma no formulário do próprio app (aba Code); o resultado só volta depois da resposta dele e já diz o que aconteceu: não chame de novo para confirmar. " +
         "Foto (jpg, png, webp), vídeo (mp4) e áudio vão como tal; o resto vai como documento (ou tudo, com `como_documento`). `voz: true` manda um OGG/Opus como mensagem de voz. " +
         `\`figurinha: true\` manda um WebP como figurinha (sem legenda, nem com \`voz\` ou \`como_documento\`): exatamente ${FIGURINHA_LADO}x${FIGURINHA_LADO}, até ${FIGURINHA_PARADA_MAXIMA_BYTES / 1024} KB parada ou ${FIGURINHA_ANIMADA_MAXIMA_BYTES / 1024} KB animada; sem ela, o .webp vai como foto. ` +
         `Tetos: ${ENVIO_MIDIA_MAXIMO_BYTES / (1024 * 1024)} MB para foto, vídeo e áudio; ${ENVIO_DOCUMENTO_MAXIMO_BYTES / (1024 * 1024)} MB para documento. Conta no limite de respostas do dia. ` +
@@ -320,7 +321,7 @@ export function registrarMidia(server: McpServer, ctx: Contexto): void {
         throw new Error("Figurinha não leva legenda. Mande sem `legenda` (se quiser escrever algo, mande depois com wa_responder). Nada foi preparado.");
       }
       const { tipo, mimetype } = tipoParaEnviar(real, lerCabeca(real), { como_documento, voz, figurinha });
-      // 0.18.0: a figurinha é conferida inteira antes do cartão (contêiner WebP, 512x512, 100/500 KB). Acima do maior teto
+      // 0.18.0: a figurinha é conferida inteira antes do formulário (contêiner WebP, 512x512, 100/500 KB). Acima do maior teto
       // nem lê o arquivo todo.
       if (tipo === "figurinha" && st.size > FIGURINHA_ANIMADA_MAXIMA_BYTES) {
         throw new Error(`Figurinha (parada até ${FIGURINHA_PARADA_MAXIMA_BYTES / 1024} KB, animada até ${FIGURINHA_ANIMADA_MAXIMA_BYTES / 1024} KB) passa do teto: esta tem ${tamanhoLegivel(st.size)} (${st.size} bytes). Nada foi preparado.`);
@@ -354,19 +355,17 @@ export function registrarMidia(server: McpServer, ctx: Contexto): void {
           tipo: tipo === "figurinha" ? `${rotulo} (${mimetype}, ${FIGURINHA_LADO}x${FIGURINHA_LADO})` : `${rotulo} (${mimetype})`,
           tamanho: `${tamanhoLegivel(st.size)} (${st.size} bytes)`,
           caminho: real,
-          // A própria foto, para o dono ver no cartão (quem desenha é o navegador do cartão; aqui nada é decodificado
-          // antes do clique). Só foto pequena: a prévia passa pelo canal entre sessões (2 MB).
-          ...((tipo === "imagem" || tipo === "figurinha") && conteudo.length <= IMAGEM_EM_LINHA_MAXIMA_BYTES ? { imagem: `data:${mimetype};base64,${conteudo.toString("base64")}` } : {}),
+          // 0.27.0: a foto em si não vai mais (o formulário do app mostra texto): ficam o nome, o tipo, o tamanho e o caminho.
         },
-        // Mensagem de voz e figurinha não levam legenda: o cartão não mostra campo de texto.
+        // Mensagem de voz e figurinha não levam legenda: o formulário não mostra campo de texto.
         ...(tipo === "nota_de_voz" || tipo === "figurinha" ? {} : { texto: legenda ?? "" }),
         ...(e.nome ?? nomeDoGrupo ? { conteudo_de_terceiros: { nome: (e.nome ?? nomeDoGrupo)! } } : {}),
         detalhes: [
           ...(resolve(arquivo) !== real ? [`Aviso: o caminho pedido (${arquivo}) é um atalho; o arquivo que sai é o do caminho real acima.`] : []),
           `Respostas hoje: ${hoje} de ${limite}.`,
-          "Se o arquivo mudar depois desta prévia, o clique não envia.",
+          "Se o arquivo mudar depois deste pedido, o sim não envia.",
           tipo === "imagem"
-            ? "A miniatura da foto é feita depois do seu clique (JPEG e PNG); se não der, a foto sai sem miniatura."
+            ? "A miniatura da foto é feita depois do seu sim (JPEG e PNG); se não der, a foto sai sem miniatura."
             : tipo === "video"
               ? "Vídeo vai sem miniatura (quem recebe vê o vídeo ao abrir)."
               : tipo === "figurinha"
@@ -409,7 +408,7 @@ export function registrarMidia(server: McpServer, ctx: Contexto): void {
             throw new Error(MUDOU);
           }
           if (sha256(agora) !== c.sha256) throw new Error(MUDOU);
-          // Miniatura só agora: depois do clique, só do arquivo do dono, já conferido. Falha não derruba o envio.
+          // Miniatura só agora: depois do sim, só do arquivo do dono, já conferido. Falha não derruba o envio.
           const mini = c.tipo === "imagem" ? await gerarMiniatura(agora, c.mimetype) : undefined;
           const miniatura = mini && "jpegThumbnail" in mini ? { jpegThumbnail: mini.jpegThumbnail, width: mini.width, height: mini.height } : undefined;
           const contadas = banco.reservarEnvio(ctx.agora(), limite);

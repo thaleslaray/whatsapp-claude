@@ -36,7 +36,7 @@ O relatório não é o fim. O dono pediu que a Promessas termine como a Passada:
    - **Promessa dele que é tarefa** (comprar, levar, passar em algum lugar): "Já fiz", "Lembrar com prazo" (ele diz a data em "Outro"), "Depois", "Desisti". Se houver mensagem útil (pedir horário, avisar atraso sem prometer data), ela entra como opção.
    - **Promessa feita a ele:** "Cobrar" (mensagem curta pronta), "Já chegou", "Depois", "Ignorar".
    - Quando o item depende de algo que ninguém ouviu (áudio), uma opção é "Ouvir o áudio antes".
-3. **Executar a escolha:** mensagem escolhida vai por cartão (ou como o dono mandar enviar), conferida com `wa_ler_conversa`. Depois atualize a memória com `wa_anotar`: "Já fiz" → `fechar` cumprido (com `evidencia_mensagem_id` quando houver); "Desisti"/"Ignorar" → `fechar` cancelado; prazo novo → regrave o compromisso com a mesma `mensagem_id` e o `prazo`; "Depois" → nada.
+3. **Executar a escolha:** mensagem escolhida vai pelo formulário (ou como o dono mandar enviar), conferida com `wa_ler_conversa`. Depois atualize a memória com `wa_anotar`: "Já fiz" → `fechar` cumprido (com `evidencia_mensagem_id` quando houver); "Desisti"/"Ignorar" → `fechar` cancelado; prazo novo → regrave o compromisso com a mesma `mensagem_id` e o `prazo`; "Depois" → nada.
 4. Feche dizendo em uma linha o que foi enviado, fechado e o que ficou aberto.
 
 ## Formato do relatório
@@ -64,4 +64,4 @@ O relatório não é o fim. O dono pediu que a Promessas termine como a Passada:
 - **Não transforme conversa em cobrança.** Brincadeira, planos vagos ("um dia a gente marca") e gentileza ("qualquer coisa me chama") não são promessa.
 - **"Essa semana".** Pode ser desde segunda ou as últimas 168 h: diga qual usou.
 - **Datas.** Se a promessa cita dia ou hora, confira o dia da semana antes de escrever. Erro de data em relatório de compromisso destrói a confiança nele.
-- **Sem cobrança automática.** Esta rotina não manda lembrete a ninguém. Se o dono quiser cobrar alguém, é uma resposta comum, com cartão.
+- **Sem cobrança automática.** Esta rotina não manda lembrete a ninguém. Se o dono quiser cobrar alguém, é uma resposta comum, com o formulário.

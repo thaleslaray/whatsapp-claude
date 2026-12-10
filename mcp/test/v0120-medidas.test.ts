@@ -197,7 +197,7 @@ describe("0.12.0: exemplos (pura)", () => {
   });
 });
 
-describe("0.12.0: a medida da edição do cartão", () => {
+describe("0.12.0: a medida da edição do formulário", () => {
   it("sem edição, mínima (só pontuação final ou espaço), emoji tirado, saudação tirada, caixa inicial e quebra em linhas", () => {
     assert.equal(marcaDoRascunho("Oi Ana", "Oi Ana"), "sem_edicao");
     const ponto = medirEdicao("Oi Ana, chego às 8.", "Oi Ana, chego às 8");

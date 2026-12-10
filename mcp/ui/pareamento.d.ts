@@ -26,3 +26,11 @@ export interface OpcoesDoAcompanhamento {
   cancelado?: () => boolean;
 }
 export function acompanharPareamento(o: OpcoesDoAcompanhamento): Promise<EtapaLida | null>;
+export const ERRO_DO_NUMERO: string;
+export function numeroDoPareamento(texto: string | undefined | null): string | null;
+export function botaoDoModo(modo: "qr" | "codigo"): string;
+export function argumentosDoClique(
+  pedido: { id: string; codigo: string },
+  modo: "qr" | "codigo",
+  textoDoNumero: string,
+): { ok: true; argumentos: { id: string; codigo: string; numero?: string } } | { ok: false; erro: string };

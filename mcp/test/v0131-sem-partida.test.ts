@@ -179,7 +179,8 @@ describe("0.13.1: histórico de grupo escolhido sem mensagem guardada", () => {
   it("conversa individual sem mensagem e grupo não escolhido continuam recusados, sem pedido", async () => {
     const { c, pedidos } = await cenario();
     const { banco } = await m!.ctx.nucleo();
-    banco.apagarMensagem(pn(ANA), "ANCORA-ANA", { de_mim: false, numero: ANA });
+    // 0.21.0: apagar para todos deixa a marca (a mensagem continua guardada); aqui a conversa precisa ficar sem nenhuma.
+    banco.apagarConversa(pn(ANA));
     const ind = await historico(c, { conversa: pn(ANA), quantidade: 5 });
     assert.equal(ind.isError, true);
     const indLote = await historico(c, { conversa: pn(ANA), ate_total: 100 });

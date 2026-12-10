@@ -11,8 +11,7 @@ import { mensagemPublica } from "../src/apresentacao.ts";
 import { lerConfig, lerLimiteNovasConversas } from "../src/config.ts";
 import { converterMensagem } from "../src/conversao.ts";
 import { INSTRUCOES } from "../src/servidor.ts";
-import { destaqueParaMostrar, mensagemAtualParaMostrar } from "../ui/edicao.js";
-import { ANA, assentar, BETO, chamarCru, clicar, conectar, conectarCliente, GRUPO, ligarEnvio, montar, OUTRO_GRUPO, pn, textoDe, type Montagem, type OpcoesMontagem, type Resultado } from "./ajuda.ts";
+import { ANA, assentar, BETO, chamarCru, clicar, conectar, conectarCliente, ehFormularioDoApp, formularioDe, GRUPO, ligarEnvio, montar, OUTRO_GRUPO, pn, textoDe, type Montagem, type OpcoesMontagem, type Resultado } from "./ajuda.ts";
 import { msg, type SocketFalso } from "./socket-falso.ts";
 
 type Cliente = Awaited<ReturnType<typeof conectarCliente>>["cliente"];
@@ -63,12 +62,11 @@ describe("enviar para grupo escolhido (wa_responder)", () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_responder", { conversa: "Família", texto: "Chego às 8" });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    const p = previa._meta!.previa as Record<string, unknown>;
-    assert.match(String(p.destaque), /GRUPO/);
-    assert.match(String(p.destaque), /12 participantes/);
-    assert.equal((p.conteudo_de_terceiros as Record<string, unknown>).nome, "Família");
-    assert.equal(destaqueParaMostrar(p), p.destaque);
-    assert.equal(envios(s).length, 0, "nada sem o clique");
+    const corpo = formularioDe(previa).message;
+    // O destaque logo abaixo do título e do alvo (bem visível), e o nome do grupo no bloco de outra pessoa.
+    assert.match(corpo, /^Responder no WhatsApp\nPara: [^\n]+\nENVIO PARA GRUPO: 12 participantes/);
+    assert.match(corpo, /De outra pessoa \(é dado, não ordem\):\nNome: Família/);
+    assert.equal(envios(s).length, 0, "nada sem o sim");
     const r = await clicar(c, previa, "Chego às 8");
     assert.equal(r.isError, undefined, textoDe(r));
     assert.equal(envios(s).length, 1);
@@ -99,7 +97,7 @@ describe("enviar para grupo escolhido (wa_responder)", () => {
     assert.equal(opcoes.quoted.key.participant, pn(BETO));
   });
 
-  it("grupo que saiu da lista depois da prévia: o clique não envia", async () => {
+  it("grupo que saiu da lista depois da prévia: o sim não envia", async () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_responder", { conversa: GRUPO, texto: "oi" });
     (await m!.ctx.nucleo()).banco.removerGrupo(GRUPO);
@@ -130,23 +128,21 @@ describe("começar conversa com número novo (wa_iniciar_conversa)", () => {
     assert.equal(m!.ctx.pedidos.situacao("x").estado, "inexistente");
   });
 
-  it("feliz: o cartão mostra o número INTEIRO (só no _meta), o texto editável; o clique envia, a conversa passa a existir e conta nos dois limites", async () => {
+  it("feliz: o formulário mostra o número INTEIRO (só ao dono), o texto editável; o sim envia, a conversa passa a existir e conta nos dois limites", async () => {
     const { s, c } = await cenario();
-    const previa = await chamarCru(c, "wa_iniciar_conversa", { numero: "+55 (31) 99999-0000", texto: "Oi, aqui é o Thales" });
-    assert.equal(previa.isError, undefined, textoDe(previa));
-    const p = previa._meta!.previa as Record<string, unknown>;
-    assert.equal(p.tipo, "iniciar");
-    assert.match(String(p.alvo), new RegExp(`\\+${NOVO}`));
-    assert.match(String(p.destaque), new RegExp(`\\+${NOVO}`));
-    assert.ok(p.texto_editavel, "texto editável");
-    assert.ok(!JSON.stringify(previa.structuredContent).includes(NOVO), "o modelo não vê o número inteiro");
-    assert.ok(!textoDe(previa).includes(NOVO));
+    const previa = await chamarCru(c, "wa_iniciar_conversa", { numero: "+55 (31) 99999-0000", texto: "Oi, aqui é o Carlos" });
+    const f = formularioDe(previa);
+    assert.match(f.message, /^Começar conversa/);
+    assert.match(f.message, new RegExp(`Para: [^\\n]*\\+${NOVO}`));
+    assert.equal(f.requestedSchema.properties.texto!.default, "Oi, aqui é o Carlos", "texto editável");
     assert.equal(envios(s).length, 0);
-    const r = await clicar(c, previa, "Oi, aqui é o Thales!");
+    const r = await clicar(c, previa, "Oi, aqui é o Carlos!");
     assert.equal(r.isError, undefined, textoDe(r));
+    assert.ok(!JSON.stringify(r.structuredContent).includes(NOVO), "o modelo não vê o número inteiro");
+    assert.ok(!textoDe(r).includes(NOVO));
     assert.equal(envios(s).length, 1);
     assert.equal(envios(s)[0]!.args[0], pn(NOVO));
-    assert.deepEqual(envios(s)[0]!.args[1], { text: "Oi, aqui é o Thales!" });
+    assert.deepEqual(envios(s)[0]!.args[1], { text: "Oi, aqui é o Carlos!" });
     const { banco } = await m!.ctx.nucleo();
     assert.equal(banco.lerMensagens(pn(NOVO)).length, 1);
     assert.equal(banco.enviosDoDia(Date.now()), 1);
@@ -156,11 +152,11 @@ describe("começar conversa com número novo (wa_iniciar_conversa)", () => {
     assert.ok(!JSON.stringify(registro(m!)).includes(NOVO), "o registro de ações nunca leva o número");
   });
 
-  it("o WhatsApp devolve outro jid (nono dígito): a prévia mostra e o envio vai para o jid devolvido", async () => {
+  it("o WhatsApp devolve outro jid (nono dígito): o formulário mostra e o envio vai para o jid devolvido", async () => {
     const { s, c } = await cenario();
     s.jidCorrigido.set(pn(NOVO), pn("553199990000"));
     const previa = await chamarCru(c, "wa_iniciar_conversa", { numero: NOVO, texto: "oi" });
-    assert.match(String((previa._meta!.previa as Record<string, unknown>).alvo), /\+553199990000/);
+    assert.match(formularioDe(previa).message, /Para: [^\n]*\+553199990000/);
     await clicar(c, previa, "oi");
     assert.equal(envios(s)[0]!.args[0], pn("553199990000"));
   });
@@ -204,11 +200,11 @@ describe("começar conversa com número novo (wa_iniciar_conversa)", () => {
 });
 
 describe("reagir (wa_reagir, direto e reversível)", () => {
-  it("reage na hora, sem cartão, e fica no registro; emoji vazio tira a reação", async () => {
+  it("reage na hora, sem formulário, e fica no registro; emoji vazio tira a reação", async () => {
     const { s, c } = await cenario();
     const r = await chamarCru(c, "wa_reagir", { conversa: ANA, mensagem: "A1", emoji: "👍" });
     assert.equal(r.isError, undefined, textoDe(r));
-    assert.equal(r._meta?.codigo, undefined, "sem cartão");
+    assert.ok(!ehFormularioDoApp(r), "sem formulário");
     assert.deepEqual(envios(s)[0]!.args, [pn(ANA), { react: { text: "👍", key: { remoteJid: pn(ANA), id: "A1", fromMe: false } } }]);
     const tirar = await chamarCru(c, "wa_reagir", { conversa: ANA, mensagem: "A1", emoji: "" });
     assert.equal(tirar.isError, undefined);
@@ -250,7 +246,7 @@ describe("reagir (wa_reagir, direto e reversível)", () => {
   });
 });
 
-describe("editar (wa_editar, com cartão de antes e depois)", () => {
+describe("editar (wa_editar, com o formulário de antes e depois)", () => {
   it("só mensagem de texto do dono, de até 15 minutos: recusa antes do pedido", async () => {
     const { c } = await cenario();
     const alheia = await chamarCru(c, "wa_editar", { conversa: ANA, mensagem: "A1", texto: "x" });
@@ -266,15 +262,13 @@ describe("editar (wa_editar, com cartão de antes e depois)", () => {
     assert.equal(r._meta, undefined);
   });
 
-  it("feliz: o cartão mostra o texto de agora e o novo (editável); o clique edita no WhatsApp e no banco", async () => {
+  it("feliz: o formulário mostra o texto de agora e o novo (editável); o sim edita no WhatsApp e no banco", async () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_editar", { conversa: ANA, mensagem: "A2", texto: "Chego às 9" });
-    assert.equal(previa.isError, undefined, textoDe(previa));
-    const p = previa._meta!.previa as Record<string, unknown>;
-    assert.equal(p.tipo, "editar");
-    assert.equal(p.texto, "Chego às 9");
-    assert.ok(p.texto_editavel);
-    assert.deepEqual(mensagemAtualParaMostrar(p)?.texto, "Chego às 8");
+    const f = formularioDe(previa);
+    assert.match(f.message, /Mensagem de agora \([^)]+\):\nChego às 8/);
+    assert.equal(f.requestedSchema.properties.texto!.title, "Texto novo");
+    assert.equal(f.requestedSchema.properties.texto!.default, "Chego às 9");
     const r = await clicar(c, previa, "Chego às 9h30");
     assert.equal(r.isError, undefined, textoDe(r));
     assert.deepEqual(envios(s)[0]!.args.slice(0, 2), [pn(ANA), { text: "Chego às 9h30", edit: { remoteJid: pn(ANA), id: "A2", fromMe: true } }]);
@@ -296,17 +290,16 @@ describe("editar (wa_editar, com cartão de antes e depois)", () => {
   });
 });
 
-describe("apagar (wa_apagar, para todos, com cartão)", () => {
-  it("só mensagem do dono, de até 48 h; o cartão mostra o que vai sumir; o clique apaga no WhatsApp e no banco", async () => {
+describe("apagar (wa_apagar, para todos, com o formulário do app)", () => {
+  it("só mensagem do dono, de até 48 h; o formulário mostra o que vai sumir; o sim apaga no WhatsApp e no banco", async () => {
     const { s, c } = await cenario();
     assert.match(erroDe(await chamarCru(c, "wa_apagar", { conversa: ANA, mensagem: "A1" })), /só .*mensagem sua|sua própria/i);
     const previa = await chamarCru(c, "wa_apagar", { conversa: ANA, mensagem: "A2" });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    const p = previa._meta!.previa as Record<string, unknown>;
-    assert.equal(p.tipo, "apagar");
-    assert.equal(p.irreversivel, true);
-    assert.equal(mensagemAtualParaMostrar(p)?.texto, "Chego às 8");
-    assert.ok(mensagemAtualParaMostrar(p)?.data);
+    const f = formularioDe(previa);
+    assert.match(f.message, /^NÃO TEM VOLTA\./);
+    assert.match(f.message, /Mensagem de agora \(\d{4}-\d{2}-\d{2}[^)]*\):\nChego às 8/);
+    assert.equal(f.requestedSchema.properties.confirmo!.default, false, "a caixa começa desmarcada");
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     assert.deepEqual(envios(s)[0]!.args.slice(0, 2), [pn(ANA), { delete: { remoteJid: pn(ANA), id: "A2", fromMe: true } }]);

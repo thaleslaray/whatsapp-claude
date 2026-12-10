@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, it } from "node:test";
 import { inicioDesteProcesso, inicioPeloPs, LockDeConexao, segundosDoEtime } from "../src/lock.ts";
-import { ANA, assentar, chamar, conectar, conectarCliente, montar, pn, type Montagem } from "./ajuda.ts";
+import { ANA, assentar, chamar, chamarCru, conectar, conectarCliente, montar, pedidoDa, pn, type Montagem } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 
 const SRC_LOCK = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "lock.ts");
@@ -134,12 +134,11 @@ describe("o segundo processo vira leitor", () => {
       assert.equal((conversa.mensagens as Array<{ conteudo_de_terceiros: { texto: string } }>)[0]!.conteudo_de_terceiros.texto, "guardada pelo dono");
       const grupos = await chamar(cliente, "wa_listar_grupos");
       assert.ok(grupos.atualizada_em, "o leitor vê a lista que o dono buscou ao conectar");
-      // O que escreve vira prévia NO DONO; nada sai sem o clique, e o leitor não cria pedido.
+      // O que escreve vira pedido NO DONO (0.27.0: com o formulário do app); nada sai sem o sim, e o leitor não cria pedido.
       (await leitor.ctx.nucleo()).banco.definirEnvio(true); // o envio ligado vale para os dois processos (banco)
-      const resposta = await chamar(cliente, "wa_responder", { conversa: ANA, texto: "oi" });
-      assert.equal(typeof resposta.pedido, "string");
-      assert.equal(dono.ctx.pedidos.situacao(String(resposta.pedido)).estado, "pendente");
-      assert.equal(leitor.ctx.pedidos.situacao(String(resposta.pedido)).estado, "inexistente");
+      const { id } = pedidoDa(await chamarCru(cliente, "wa_responder", { conversa: ANA, texto: "oi" }));
+      assert.equal(dono.ctx.pedidos.situacao(id).estado, "pendente");
+      assert.equal(leitor.ctx.pedidos.situacao(id).estado, "inexistente");
       assert.equal(dono.socket().chamadas.filter((c) => c.metodo === "sendMessage").length, 0);
     } finally {
       await fechar();

@@ -1,10 +1,10 @@
-// Miniatura da foto que o DONO envia (wa_enviar_arquivo, 0.7.0): gerada aqui, depois do clique, e passada pronta à
+// Miniatura da foto que o DONO envia (wa_enviar_arquivo, 0.7.0): gerada aqui, depois do sim do dono, e passada pronta à
 // Baileys (`jpegThumbnail`, `width`, `height`).
 //
 // Por que aqui e não na Baileys: a rc14 procura `jimp`/`sharp` (lib/Utils/messages-media.js:16-26) e, com o jimp 1.x,
 // confere `typeof Jimp === "object"` (linha 116), mas no jimp 1.x `Jimp` é uma classe (function): o caminho dela
 // nunca funciona. E assim o jimp nunca é chamado pela Baileys (o `import("jimp")` dela continua externo e falha):
-// só esta função, só com o arquivo que o dono está mandando, só depois do clique. Nunca com mídia recebida.
+// só esta função, só com o arquivo que o dono está mandando, só depois do sim. Nunca com mídia recebida.
 //
 // Jimp "magro": só o núcleo, JPEG, PNG e redimensionar (cerca de 260 KB no pacote, contra 620 KB do jimp inteiro).
 // WebP e o resto: sem miniatura. Limite de trabalho: as dimensões são lidas do cabeçalho ANTES de decodificar, e acima

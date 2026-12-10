@@ -6,15 +6,17 @@
 // - o código DE CONVERSA: SHA-256("conversa\n" + código de tela), 32 hex, calculado pelo CARTÃO só na hora do clique,
 //   para a mensagem que ele manda no chat (aba Code). Só o wa_confirmar aceita; nunca vai em `content`,
 //   `structuredContent` nem `_meta`.
-// Num pedido com texto, cada caminho prende o SEU código ao texto (codigoDoTextoEditado).
+// 0.27.0, ticket 04: o código ficou só no pareamento (o único pedido de cartão). As outras 18 ações se confirmam no
+// formulário do app: nenhum código (nem o de tela, nem o de conversa) confirma um pedido que não é de pareamento, e o
+// formulário não leva nada que o wa_confirmar aceite.
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { codigoDeConversa, codigoDoTextoEditado, Pedidos } from "../src/confirmacao.ts";
+import { codigoDeConversa, Pedidos } from "../src/confirmacao.ts";
 import { RegistroAcoes } from "../src/registro-acoes.ts";
-import { codigoDeConversa as codigoDeConversaDoCartao, codigoEditado, confirmacaoPeloChat } from "../ui/edicao.js";
+import { codigoDeConversa as codigoDeConversaDoCartao, confirmacaoPeloChat } from "../ui/edicao.js";
 import {
   ANA,
   assentar,
@@ -23,6 +25,7 @@ import {
   confirmarPeloChat,
   conectar,
   conectarCliente,
+  ehFormularioDoApp,
   GRUPO,
   ligarEnvio,
   montar,
@@ -45,47 +48,42 @@ describe("0.16.0: dois códigos, o da tela e o da conversa", () => {
     assert.equal(codigoDeConversaDoCartao(C), k);
   });
 
-  it("a mensagem que o cartão manda no chat leva só o código de conversa (cru ou preso ao texto), nunca o de tela", () => {
+  it("a mensagem que o cartão manda no chat leva só o código de conversa, nunca o de tela", () => {
     const k = codigoDeConversa(C);
-    const semTexto = confirmacaoPeloChat("ab12cd34", C, null);
-    assert.equal(semTexto, `Confirmo o pedido ab12cd34, código ${k}.`);
-    assert.ok(!semTexto.includes(C));
-    const comTexto = confirmacaoPeloChat("ab12cd34", C, "Chego às 8");
-    assert.equal(comTexto, `Confirmo o pedido ab12cd34, código ${codigoDoTextoEditado(k, "Chego às 8")}, com este texto:\nChego às 8`);
-    assert.ok(!comTexto.includes(C) && !comTexto.includes(codigoEditado(C, "Chego às 8")));
+    const mensagem = confirmacaoPeloChat("ab12cd34", C);
+    assert.equal(mensagem, `Confirmo o pedido ab12cd34, código ${k}.`);
+    assert.ok(!mensagem.includes(C));
   });
 
   function pedidos() {
     const p = new Pedidos(new RegistroAcoes(join("/nao/existe", "acoes.jsonl"), () => {}));
-    const previa = { tipo: "envio" as const, titulo: "t", alvo: "a", botao: "b" };
-    const semTexto = () => p.criar("wa_envio", { x: 1 }, previa, async () => ({ frase: "ok" }));
-    const comTexto = () =>
-      p.criar("wa_responder", { texto: "oi" }, { ...previa, tipo: "responder" as const, texto: "oi" }, async () => ({ frase: "ok" }), {
-        limite: 100,
-        unidade: "caracteres",
-        comTexto: (t) => ({ texto: t }),
-      });
-    return { p, semTexto, comTexto };
+    const previa = { tipo: "parear" as const, titulo: "t", alvo: "este computador", botao: "b" };
+    const pareamento = () => p.criar("wa_parear", {}, previa, async () => ({ frase: "ok" }));
+    // 0.27.0: um pedido de outra ação (criado sem o formulário, que nem existe mais fora do pareamento).
+    const outro = () => p.criar("wa_envio", { ligar: true }, { ...previa, tipo: "envio" as const }, async () => ({ frase: "ok" }));
+    return { p, pareamento, outro };
   }
 
-  it("sem texto: wa_confirmar recusa o código de tela e aceita o de conversa; wa_confirmar_tela, o contrário", async () => {
-    const { p, semTexto } = pedidos();
-    const a = semTexto();
+  it("pareamento: wa_confirmar recusa o código de tela e aceita o de conversa; wa_confirmar_tela, o contrário", async () => {
+    const { p, pareamento } = pedidos();
+    const a = pareamento();
     assert.equal((await p.confirmar(a.id, a.codigo, "wa_confirmar")).ok, false, "código de tela pelo wa_confirmar");
     assert.equal((await p.confirmar(a.id, codigoDeConversa(a.codigo), "wa_confirmar")).ok, true);
-    const b = semTexto();
+    const b = pareamento();
     assert.equal((await p.confirmar(b.id, codigoDeConversa(b.codigo), "wa_confirmar_tela")).ok, false, "código de conversa pelo wa_confirmar_tela");
     assert.equal((await p.confirmar(b.id, b.codigo, "wa_confirmar_tela")).ok, true);
   });
 
-  it("com texto: cada caminho só aceita o seu código preso ao texto", async () => {
-    const { p, comTexto } = pedidos();
-    const a = comTexto();
-    assert.equal((await p.confirmar(a.id, codigoDoTextoEditado(a.codigo, "oi"), "wa_confirmar", "oi")).ok, false, "o de tela preso ao texto, pelo wa_confirmar");
-    assert.equal((await p.confirmar(a.id, codigoDoTextoEditado(codigoDeConversa(a.codigo), "oi"), "wa_confirmar", "oi")).ok, true);
-    const b = comTexto();
-    assert.equal((await p.confirmar(b.id, codigoDoTextoEditado(codigoDeConversa(b.codigo), "oi"), "wa_confirmar_tela", "oi")).ok, false);
-    assert.equal((await p.confirmar(b.id, codigoDoTextoEditado(b.codigo, "oi"), "wa_confirmar_tela", "oi")).ok, true);
+  it("0.27.0: pedido que não é de pareamento não se confirma por código nenhum (nem com o certo), nem se cancela pelo wa_cancelar", async () => {
+    const { p, outro } = pedidos();
+    const a = outro();
+    for (const [codigo, caminho] of [[codigoDeConversa(a.codigo), "wa_confirmar"], [a.codigo, "wa_confirmar_tela"]] as const) {
+      const r = await p.confirmar(a.id, codigo, caminho);
+      assert.equal(r.ok, false, caminho);
+      assert.match(r.ok ? "" : r.motivo, /formulário do app/);
+    }
+    assert.equal((await p.cancelar(a.id, "teste")).ok, false);
+    assert.equal(p.situacao(a.id).estado, "pendente", "duas tentativas: o pedido segue (a terceira o cancela)");
   });
 });
 
@@ -123,31 +121,22 @@ async function conferirResultado(c: Awaited<ReturnType<typeof cenario>>["c"], no
   const { id, codigo } = pedidoDa(r);
   const serial = JSON.stringify(r);
   const k = codigoDeConversa(codigo);
-  const texto = (r._meta!.previa as { texto?: string }).texto;
   assert.ok(!serial.includes(k), `${nome}: o código de conversa não pode estar no resultado`);
-  if (texto !== undefined) assert.ok(!serial.includes(codigoDoTextoEditado(k, texto)), `${nome}: nem preso ao texto`);
-  // O único código no resultado (o de tela) não vale pelo wa_confirmar: nem cru, nem preso ao texto.
+  // O único código no resultado (o de tela) não vale pelo wa_confirmar.
   const cru = await chamarCru(c, "wa_confirmar", { id, codigo });
   assert.equal(cru.isError, true, `${nome}: código de tela cru pelo wa_confirmar`);
-  if (texto !== undefined) {
-    const preso = await chamarCru(c, "wa_confirmar", { id, codigo: codigoDoTextoEditado(codigo, texto), texto });
-    assert.equal(preso.isError, true, `${nome}: código de tela preso ao texto pelo wa_confirmar`);
-  }
 }
 
-describe("0.16.0: o resultado de toda ferramenta de cartão não leva nada que o wa_confirmar aceite", () => {
-  it("wa_envio, wa_responder, wa_enviar_arquivo (sem legenda), wa_escolher_grupos, wa_bloquear_conversas, wa_desconectar, wa_iniciar_conversa", async () => {
-    const { c, m } = await cenario();
-    (await m.ctx.nucleo()).banco.bloquear(pn(BLOQUEADO)); // liberar abre cartão (amplia o que é lido)
-    // wa_envio primeiro (os de envio precisam dele ligado): recusa o de tela e confirma pelo caminho do chat.
-    const envio = await chamarCru(c, "wa_envio", { ligar: true });
-    await conferirResultado(c, "wa_envio", envio);
-    const ligou = await confirmarPeloChat(c, envio);
-    assert.equal(ligou.isError, undefined, textoDe(ligou));
+describe("0.16.0 e 0.27.0: nada do que o modelo recebe confirma um pedido", () => {
+  it("as ações do formulário: o resultado é o formulário (só id e segredo no requestState), e o wa_confirmar e o wa_confirmar_tela recusam o pedido com qualquer código", async () => {
+    const { c, m, s } = await cenario();
+    (await m.ctx.nucleo()).banco.bloquear(pn(BLOQUEADO)); // liberar pede o formulário (amplia o que é lido)
+    await ligarEnvio(c);
     mkdirSync(join(m.dir, "Documents"), { recursive: true });
     const arquivo = join(m.dir, "Documents", "a.pdf");
     writeFileSync(arquivo, "%PDF-1.4 x");
     const casos: Array<[string, Record<string, unknown>]> = [
+      ["wa_envio", { ligar: false }],
       ["wa_responder", { conversa: ANA, texto: "Chego às 8" }],
       ["wa_enviar_arquivo", { conversa: ANA, arquivo }],
       ["wa_escolher_grupos", { adicionar: [GRUPO] }],
@@ -157,30 +146,40 @@ describe("0.16.0: o resultado de toda ferramenta de cartão não leva nada que o
     ];
     for (const [nome, args] of casos) {
       const r = await chamarCru(c, nome, args);
-      await conferirResultado(c, nome, r);
+      assert.ok(ehFormularioDoApp(r), `${nome}: ${JSON.stringify(r)}`);
+      assert.deepEqual(Object.keys(r).sort(), ["inputRequests", "requestState", "resultType"], `${nome}: só o formulário`);
+      const { id } = pedidoDa(r);
+      const segredo = String(r.requestState).split(".")[2]!;
+      for (const ferramenta of ["wa_confirmar", "wa_confirmar_tela"]) {
+        for (const codigo of [segredo, codigoDeConversa(segredo), "0".repeat(32)]) {
+          assert.equal((await chamarCru(c, ferramenta, { id, codigo })).isError, true, `${nome} por ${ferramenta}`);
+        }
+      }
+      assert.notEqual(m.ctx.pedidos.situacao(id).estado, "usado", `${nome}: nada confirmado`);
     }
+    assert.equal(s!.chamadas.filter((x) => x.metodo === "sendMessage").length, 0);
+    assert.equal((await m.ctx.nucleo()).banco.envioLigado(), true, "o wa_envio de desligar não valeu");
   });
 
-  it("wa_parear (sem sessão): o mesmo, e o caminho do chat continua funcionando", async () => {
+  it("wa_parear (sem sessão): o resultado não leva o código de conversa, e o caminho do chat continua funcionando", async () => {
     const { c } = await cenario(false);
     const r = await chamarCru(c, "wa_parear");
     await conferirResultado(c, "wa_parear", r);
   });
 
-  it("o caminho do chat (o que o cartão manda na aba Code) confirma; o clique pelo cartão (wa_confirmar_tela) também", async () => {
+  it("o aceite no formulário (o caminho da aba Code) confirma, uma vez", async () => {
     const { c, s } = await cenario();
     await ligarEnvio(c);
-    const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "pelo chat" });
+    const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "pelo formulário" });
     const r = await confirmarPeloChat(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
-    const outra = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "pelo botão" });
-    assert.equal((await clicar(c, outra)).isError, undefined);
-    assert.equal(s!.chamadas.filter((x) => x.metodo === "sendMessage").length, 2);
+    assert.equal((await clicar(c, previa)).isError, true, "a mesma resposta de novo é recusada");
+    assert.equal(s!.chamadas.filter((x) => x.metodo === "sendMessage").length, 1);
   });
 
-  it("wa_confirmar com o código de tela é recusado e conta como tentativa (na terceira, cancela)", async () => {
-    const { c } = await cenario();
-    const previa = await chamarCru(c, "wa_envio", { ligar: true });
+  it("pareamento: wa_confirmar com o código de tela é recusado e conta como tentativa (na terceira, cancela)", async () => {
+    const { c } = await cenario(false);
+    const previa = await chamarCru(c, "wa_parear");
     const { id, codigo } = pedidoDa(previa);
     for (let i = 1; i <= 3; i++) assert.equal((await chamarCru(c, "wa_confirmar", { id, codigo })).isError, true);
     const depois = await confirmarPeloChat(c, previa);

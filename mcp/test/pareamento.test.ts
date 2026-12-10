@@ -8,7 +8,7 @@ import { afterEach, describe, it } from "node:test";
 import { DisconnectReason } from "@whiskeysockets/baileys";
 import { trocarSaidaDoLog } from "../src/log.ts";
 import { PRAZO_DO_PAREAMENTO_MS } from "../src/transporte.ts";
-import { ANA, assentar, chamarCru, clicar, conectar, conectarCliente, DONO, GRUPO, ligarEnvio, montar, pedidoDa, pn, RelogioFalso, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
+import { ANA, assentar, chamarCru, clicar, conectar, conectarCliente, DONO, formularioDe, GRUPO, ligarEnvio, montar, pedidoDa, pn, RelogioFalso, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 import { validarMatriz } from "../ui/qr.js";
 
@@ -221,14 +221,15 @@ describe("wa_desconectar e loggedOut apagam tudo (menos a contagem de envios do 
     assert.deepEqual(readdirSync(join(dados, "conversas")), []);
   }
 
-  it("wa_desconectar: cartão sem volta; sem clique nada muda; com clique, logout de verdade e tudo apagado", async () => {
+  it("wa_desconectar: formulário sem volta; sem o sim nada muda; com o sim, logout de verdade e tudo apagado", async () => {
     const c = await comDados();
     const s = m!.socket();
     const previa = await chamarCru(c, "wa_desconectar");
-    const p = previa._meta!.previa as { irreversivel: boolean; botao: string; detalhes: string[] };
-    assert.equal(p.irreversivel, true);
-    assert.match(p.detalhes.join(" "), /Ação sem volta/);
-    assert.equal(s.chamadas.filter((x) => x.metodo === "logout").length, 0, "sem clique, sem logout");
+    const f = formularioDe(previa);
+    assert.match(f.message, /^NÃO TEM VOLTA\./);
+    assert.match(f.message, /Ação sem volta/);
+    assert.equal(f.requestedSchema.properties.confirmo!.default, false);
+    assert.equal(s.chamadas.filter((x) => x.metodo === "logout").length, 0, "sem o sim, sem logout");
     assert.equal((await m!.ctx.nucleo()).banco.listarConversas().length, 2);
 
     const r = await clicar(c, previa);
@@ -256,5 +257,70 @@ describe("wa_desconectar e loggedOut apagam tudo (menos a contagem de envios do 
     await conferirTudoApagado();
     assert.equal(m!.ctx.transporte!.estado().situacao, "sessao_encerrada");
     assert.equal(m!.fabrica.sockets.length, 1);
+  });
+
+  // 0.30.1, ticket 02 (decisão do dono, 10/12): a Baileys 7.2.0 manda como 401 o <conflict> que não é troca de aparelho e o
+  // code="516". Esses dois param sem apagar nada e sem reconectar; o celular (device_removed) e o nó failure apagam tudo.
+  function quedaPeloFluxo(s: ReturnType<Montagem["socket"]>, no: Record<string, unknown>, data: unknown): void {
+    s.ws!.emit("frame", no);
+    s.emitir("connection.update", {
+      connection: "close",
+      lastDisconnect: { error: Object.assign(new Error("Stream Errored (x)"), { output: { statusCode: DisconnectReason.loggedOut }, data }), date: new Date() },
+    });
+  }
+
+  async function conferirNadaApagado(): Promise<void> {
+    const { banco, sessao } = await m!.ctx.nucleo();
+    await sessao.esperar();
+    assert.equal(sessao.temArquivos(), true, "sessão continua");
+    assert.equal(await sessao.pareada(), true);
+    assert.ok(banco.listarConversas().length >= 2, "conversas continuam");
+    assert.deepEqual(banco.gruposPermitidos(), [GRUPO]);
+    assert.equal(banco.bloqueados().length, 1);
+  }
+
+  for (const [nome, no, data, motivo] of [
+    ["<conflict> de outro tipo", { tag: "stream:error", attrs: {}, content: [{ tag: "conflict", attrs: { type: "outro" } }] }, { tag: "conflict", attrs: { type: "outro" } }, /conflito/],
+    ["code=516 sem filho", { tag: "stream:error", attrs: { code: "516" } }, { tag: "stream:error", attrs: { code: "516" } }, /516/],
+    ["code=516 com filho", { tag: "stream:error", attrs: { code: "516" }, content: [{ tag: "x", attrs: {} }] }, { tag: "x", attrs: {} }, /516/],
+  ] as const) {
+    it(`401 do stream:error (${nome}) para sem apagar nada e sem reconectar, com o motivo no estado`, async () => {
+      await comDados();
+      const s = m!.socket();
+      quedaPeloFluxo(s, no, data);
+      await m!.ctx.transporte!.esperar();
+      await conferirNadaApagado();
+      const estado = m!.ctx.transporte!.estado();
+      assert.equal(estado.situacao, "parado");
+      assert.match(String(estado.motivo), motivo);
+      assert.match(String(estado.motivo), /sem apagar nada/);
+      assert.equal(m!.fabrica.sockets.length, 1, "sem reconexão");
+    });
+  }
+
+  it("401 do stream:error com <conflict type=\"device_removed\"> (o celular tirou o aparelho) apaga tudo, como antes", async () => {
+    await comDados();
+    const s = m!.socket();
+    quedaPeloFluxo(s, { tag: "stream:error", attrs: { code: "401" }, content: [{ tag: "conflict", attrs: { type: "device_removed" } }] }, { tag: "conflict", attrs: { type: "device_removed" } });
+    await m!.ctx.transporte!.esperar();
+    await conferirTudoApagado();
+    assert.equal(m!.ctx.transporte!.estado().situacao, "sessao_encerrada");
+  });
+
+  it("401 do nó failure (recusa ao entrar) apaga tudo, como antes", async () => {
+    await comDados();
+    const s = m!.socket();
+    s.emitir("connection.update", {
+      connection: "close",
+      lastDisconnect: { error: Object.assign(new Error("Connection Failure"), { output: { statusCode: DisconnectReason.loggedOut }, data: { reason: "401" } }), date: new Date() },
+    });
+    await m!.ctx.transporte!.esperar();
+    // O failure com `reason` também grava o alerta da conta (0.21.0, alerta.enc): por isso não uso conferirTudoApagado aqui.
+    const { banco, sessao } = await m!.ctx.nucleo();
+    await sessao.esperar();
+    assert.equal(sessao.temArquivos(), false, "sessão apagada");
+    assert.deepEqual(banco.listarConversas(), [], "conversas apagadas");
+    assert.deepEqual(banco.gruposPermitidos(), []);
+    assert.equal(m!.ctx.transporte!.estado().situacao, "sessao_encerrada");
   });
 });

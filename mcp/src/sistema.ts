@@ -3,7 +3,7 @@
 // ficar fora da lista de processos (o valor de um segredo) segue pela ENTRADA PADRÃO, no parâmetro `entrada`.
 // Todo código que roda comando recebe um `Executor`, para os testes trocarem por um falso.
 
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 
 export interface ResultadoComando {
   /** Código de saída do comando. */
@@ -35,3 +35,14 @@ export const executarReal: Executor = (comando, args, entrada, tempoLimiteMs = T
     filho.stdin?.on("error", () => {});
     filho.stdin?.end(entrada ?? "");
   });
+
+/**
+ * 0.22.0: sobe um processo que fica rodando (o Claude Code de um turno do robô), sempre sem shell e com os argumentos em
+ * lista. Fora do Windows vira líder de um grupo de processos, para o prazo poder encerrar o processo e os filhos dele.
+ * Quem chama lê a entrada e a saída padrão e decide quando matar.
+ */
+export type Processo = ChildProcess;
+
+export function lancarProcesso(comando: string, args: readonly string[], opcoes: { cwd: string; env: NodeJS.ProcessEnv }): Processo {
+  return spawn(comando, [...args], { cwd: opcoes.cwd, env: opcoes.env, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
+}

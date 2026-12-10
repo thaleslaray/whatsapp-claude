@@ -18,7 +18,7 @@ Exemplo fictício. A tabela real vem do arquivo do dono.
 | Mentoria de Vendas | `g_000000000012` | 80 |
 | Clube de Ferramentas de IA | `g_000000000013` | 300 |
 
-Para mudar a lista, o dono diz quais entram ou saem; incluir grupo pede o clique dele (`wa_escolher_grupos`), tirar apaga o que estava guardado do grupo.
+Para mudar a lista, o dono diz quais entram ou saem; incluir grupo pede o sim dele no formulário (`wa_escolher_grupos`), tirar apaga o que estava guardado do grupo.
 
 ## Passos
 

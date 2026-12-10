@@ -51,13 +51,14 @@ export function minutosDoFreio(ctx: Contexto, agora: number): number | undefined
  * que pode pedir (conectado, socket que permite, nenhum outro em andamento); se o limite do dia já foi, lança antes de
  * pedir. Terminou sem erro: grava a data (config.enc). Quem chama confere o freio de 10 min antes.
  */
-export async function ressincronizarAgenda(ctx: Contexto, banco: Banco, t: Transporte, origem: OrigemDaAgenda): Promise<AgendaRessincronizada> {
+export async function ressincronizarAgenda(ctx: Contexto, banco: Banco, t: Transporte, origem: OrigemDaAgenda, esperaMs = ctx.esperaDosContatosMs): Promise<AgendaRessincronizada> {
   const agora = ctx.agora();
   const antes = banco.conversasIndividuaisSemNome();
   let hoje = 0;
   // Relógio de verdade para a duração: é quanto o celular levou.
   const inicio = Date.now();
-  const r = await t.atualizarContatos(ctx.esperaDosContatosMs, () => {
+  // 0.27.0, ticket 05: a tarefa do wa_atualizar_contatos espera mais (ESPERAS_EM_TAREFA_MS); o resto, a de sempre.
+  const r = await t.atualizarContatos(esperaMs, () => {
     hoje = banco.reservarContagens(agora, [
       { tipo: "contatos", limite: ATUALIZACOES_DE_CONTATOS_POR_DIA, frase: `O limite de ${ATUALIZACOES_DE_CONTATOS_POR_DIA} pedidos da agenda por dia foi atingido. Nada foi pedido; o limite volta amanhã.` },
     ]).contatos;

@@ -16,12 +16,19 @@
 //                           desconectar e loggedOut apagam a memória junto; mensagem apagada para todos leva os
 //                           compromissos que a citam e o resumo que a cobre; mensagem editada leva os compromissos.
 //   jeito.enc               0.12.0: o modo de aprendizado: o tipo de cada conversa (dado pelo dono), as regras de
-//                           forma (propostas, ativas, recusadas, desligadas), as edições não mínimas dos cartões
+//                           forma (propostas, ativas, recusadas, desligadas), as edições não mínimas dos rascunhos (no formulário; antes da 0.27.0, no cartão)
 //                           (rascunho da IA e texto enviado, até 2.000 caracteres cada, no máximo 500: saem primeiro
 //                           as mais antigas já vistas) e a medida de cada envio a partir de rascunho (sem texto) AAD "jeito"
 //                           Mesmo mecanismo da memória. Apagar conversa, bloquear, tirar grupo, desconectar e loggedOut
 //                           levam o que se aprendeu dela; mensagem do dono apagada para todos leva as edições ligadas a ela;
 //                           no mapeamento LID -> número, vai para o número. Desligado (config.enc) não guarda par novo.
+//   agendas.enc             0.22.0: as agendas do robô (nome, cron ou data única, fuso, instrução, pausa) e o estado
+//                           da guarda de ausência (só horas e marcas)                              AAD "agendas"
+//                           Mesmo mecanismo da memória; wa_desconectar e loggedOut apagam junto.
+//   atendente.enc           0.23.0: a ficha do atendente, as conversas marcadas para atender, os rascunhos abertos e as salas de pedidos
+//                           (o texto proposto e um trecho da mensagem do lead)                      AAD "atendente"
+//                           Mesmo mecanismo da memória; apagar ou bloquear a conversa tira a marca e os rascunhos dela;
+//                           wa_desconectar e loggedOut apagam junto.
 //   conversas/<hmac>.jsonl  JSON Lines por conversa: CADA LINHA cifrada com AES-256-GCM,         AAD "msg:" + jid
 //                           IV aleatório. No máximo `maxMensagens` (MAXIMO_DE_MENSAGENS_POR_CONVERSA, 5.000
 //                           desde a 0.9.2) por conversa; sem apagar por tempo.
@@ -34,7 +41,7 @@
 
 import { createHmac, randomBytes } from "node:crypto";
 import { abrir, selar, ErroDeLeitura } from "./cripto.ts";
-import { ABERTURAS_POR_DIA, ATUALIZACOES_DE_CONTATOS_POR_DIA, LIMITE_DIARIO_MAXIMO, LIMITE_NOVAS_CONVERSAS_MAXIMO, MAXIMO_DE_MENSAGENS_POR_CONVERSA, PEDIDOS_DE_HISTORICO_MAXIMO } from "./config.ts";
+import { ABERTURAS_POR_DIA, ATUALIZACOES_DE_CONTATOS_POR_DIA, LIMITE_DIARIO_MAXIMO, LIMITE_NOVAS_CONVERSAS_MAXIMO, MAXIMO_DE_MENSAGENS_POR_CONVERSA, PEDIDOS_DE_HISTORICO_MAXIMO, TRANSCRICOES_DO_LEAD_POR_DIA } from "./config.ts";
 import { ehGrupo, ehIndividual, ehLid, ehSempreIgnorado, jidDoNumero, normalizar, numeroDe } from "./jid.ts";
 import {
   ABERTOS_POR_CONVERSA,
@@ -69,6 +76,13 @@ import {
   type MarcaDoRascunho,
   type Regra,
 } from "./jeito.ts";
+import { agendasProntas, type DadosDasAgendas } from "./agendas-do-robo.ts";
+import { avisosVazios, type DadosDosAvisos } from "./avisos-do-robo.ts";
+import { atendenteVazio, type DadosDoAtendente } from "./atendente.ts";
+import { MAXIMO_DE_EVENTOS_POR_CONVERSA, type AlertaDaConta, type EnqueteGuardada, type EventoGuardado, type LeituraGuardada, type ReacaoGuardada } from "./eventos.ts";
+import type { OrigemDeFora } from "./porteiro-de-fora.ts";
+import type { DestinoDaMensagem } from "./destino.ts";
+import { apagarTranscricaoDaSessao } from "./transcricao-da-sessao.ts";
 import { apagarArquivo, apagarPasta, comTravaDeArquivo, garantirPasta, gravarAtomico, lerOuNulo, listar, marcaDoArquivo, nomeDoArquivo, unir } from "./pasta.ts";
 
 export type TipoMensagem = "texto" | "imagem" | "video" | "audio" | "nota_de_voz" | "documento" | "figurinha" | "localizacao" | "contato" | "enquete";
@@ -100,7 +114,11 @@ export interface MensagemGuardada {
   tipo: TipoMensagem;
   texto?: string;
   midia?: MidiaMeta;
-  citada?: { id: string; texto?: string };
+  /**
+   * A mensagem citada. 0.30.0: `autor` é o jid de quem a escreveu (número ou LID, sem aparelho), como veio no `participant` da
+   * citação; nunca sai para o modelo. `do_dono`: esse jid é o dono (comparado como a menção). Mensagens antigas não têm os dois.
+   */
+  citada?: { id: string; texto?: string; autor?: string; do_dono?: true };
   /** Só em grupo e só em mensagem de outra pessoa: quem escreveu (nome público e dígitos do número, se conhecidos). */
   remetente?: { nome?: string; numero?: string };
   /** Quem escreveu editou depois: o texto guardado é o da última edição. */
@@ -116,11 +134,44 @@ export interface MensagemGuardada {
    */
   transcricao?: { texto: string; idioma: string; em: number };
   /**
-   * 0.12.0: mensagem minha enviada a partir de um rascunho da IA (cartão de wa_responder, wa_iniciar_conversa ou a
+   * 0.12.0: mensagem minha enviada a partir de um rascunho da IA (formulário de wa_responder, wa_iniciar_conversa ou a
    * legenda de wa_enviar_arquivo): sem edição, com edição mínima ou editada pelo dono. As duas primeiras ficam fora da
    * medida do jeito e dos exemplos (a IA não aprende com ela mesma).
    */
   rascunho_da_ia?: MarcaDoRascunho;
+  /** 0.21.0: quando quem escreveu editou pela última vez (ms). */
+  editada_em?: number;
+  /** 0.21.0: apagada para todos por quem escreveu (ms): o texto, a mídia e a transcrição saíram do disco (e da busca). */
+  apagada_para_todos?: number;
+  /** 0.21.0: as reações (uma por pessoa; reação tirada sai daqui). */
+  reacoes?: ReacaoGuardada[];
+  /** 0.21.0: mensagem do dono em conversa individual: entregue e lida, com hora. */
+  leitura?: LeituraGuardada;
+  /** 0.21.0: mensagem do dono em grupo: só QUANTAS leituras e entregas chegaram, nunca de quem. */
+  lida_por?: number;
+  entregue_a?: number;
+  /** 0.21.0: a enquete (opções, tipo de escolha, segredo e votos). */
+  enquete?: EnqueteGuardada;
+  /** 0.26.0, ticket 04: só em grupo e só em mensagem de outra pessoa: a mensagem menciona o número do dono (chamado direto). */
+  menciona_dono?: true;
+  /**
+   * 0.30.0, ticket 01: quem foi mencionado (`mentionedJid`), na ordem, sem repetir: o jid como veio (número ou LID, sem aparelho; nunca
+   * sai para o modelo), os dígitos do número quando a extensão sabe (o do jid, ou o que o mapa LID → número dá) e se é o dono.
+   */
+  mencoes?: MencaoGuardada[];
+  /** 0.30.0, ticket 01: menção que não é a uma pessoa (`nonJidMentions` > 0): o "@todos". */
+  menciona_todos?: true;
+  /** 0.30.0, ticket 01: o valor cru de `nonJidMentions`, quando maior que zero. */
+  mencoes_sem_jid?: number;
+  /** 0.30.0, ticket 01: a mensagem menciona outro grupo (`groupMentions`, comunidade). */
+  menciona_grupo?: true;
+}
+
+/** 0.30.0, ticket 01: uma pessoa mencionada numa mensagem. */
+export interface MencaoGuardada {
+  jid: string;
+  numero?: string;
+  dono?: true;
 }
 
 export interface EntradaIndice {
@@ -159,12 +210,58 @@ export interface ConfigDoBanco {
   grupos_permitidos: string[];
   /** Lista "nunca ler": jids de pessoa (número e LID, quando conhecidos). */
   bloqueados: string[];
-  /** wa_responder só envia com o envio ligado. Começa desligado; muda só com o clique no cartão do wa_envio. */
+  /** wa_responder só envia com o envio ligado. Começa desligado; muda só com o sim do dono no formulário do wa_envio. */
   envio_ligado?: boolean;
   /** 0.12.0: o modo de aprendizado começa ligado; `true` aqui = desligado pelo dono (wa_aprender com ligar: false). */
   aprendizado_desligado?: boolean;
   /** 0.15.1: quando (ms) a agenda do celular chegou inteira pela última vez (automática ou wa_atualizar_contatos). */
   agenda_atualizada_em?: number;
+  /** 0.22.0: o robô do WhatsApp (conversa comigo mesmo, agendas, avisos). Começa desligado; ligar só vale com o sim do dono no formulário do wa_robo. */
+  robo_ligado?: boolean;
+  /** 0.22.0: quando (ms) o robô foi ligado pela última vez: só mensagens escritas depois disso o disparam. */
+  robo_ligado_em?: number;
+  /** 0.22.0: o último turno do Claude Code (só hora, tipo, resultado e duração; nunca conteúdo). */
+  ultimo_turno?: UltimoTurno;
+  /** 0.24.0, ticket 02: o dono ligou o robô sabendo do acesso total (só o sim no formulário de ligar grava; até a 0.26, o cartão). Robô ligado sem isto, ao abrir, é desligado. */
+  acesso_total_aceito?: boolean;
+  /** 0.24.0, ticket 02: o robô foi desligado ao atualizar e o dono ainda não recebeu o aviso. */
+  aviso_de_acesso_total_pendente?: boolean;
+  /** 0.24.0, ticket 03: a sessão do Claude Code da conversa comigo mesmo (o id fica no config.enc, cifrado; o desconectar apaga junto). */
+  sessao_do_robo?: SessaoDoRobo;
+  /** 0.30.0, ticket 02: quando (ms) os compromissos abertos passaram pela regra nova do destino (uma vez só, na partida da versão nova). */
+  compromissos_reavaliados_em?: number;
+}
+
+/** 0.24.0, ticket 03: a sessão contínua da conversa do dono com ele mesmo. */
+export interface SessaoDoRobo {
+  /** O identificador da sessão do Claude Code (UUID). */
+  id: string;
+  /** A pasta do robô em que ela começou: o Claude Code só retoma a sessão na mesma pasta; trocar a pasta começa outra. */
+  pasta: string;
+  /** Quando (ms) foi a última mensagem do dono: passou de 12 h, a próxima começa sessão nova. */
+  ultima_do_dono_em: number;
+  /**
+   * 0.25.0, ticket 04: a sessão já leu conteúdo de fora (só os tipos: leitor, web, conector). Com isto, todo turno da conversa nesta
+   * sessão começa com o porteiro aceso, até "nova conversa" ou a troca de sessão. Só cresce dentro da mesma sessão; some com ela.
+   */
+  leu_de_fora?: OrigemDeFora[];
+}
+
+/** 0.25.0, ticket 04: junta as marcas de conteúdo de fora (sem repetir; undefined quando não há nenhuma). */
+const juntarMarcas = (a: readonly OrigemDeFora[] | undefined, b: readonly OrigemDeFora[] | undefined): OrigemDeFora[] | undefined => {
+  const todas = [...new Set([...(a ?? []), ...(b ?? [])])];
+  return todas.length > 0 ? todas : undefined;
+};
+
+/** 0.22.0: o que o estado mostra do último turno do robô. */
+export interface UltimoTurno {
+  /** Quando terminou (ms). */
+  em: number;
+  ok: boolean;
+  duracao_ms: number;
+  tipo: string;
+  /** Quando não deu certo: prazo, limite_da_assinatura, falha, claude_nao_encontrado, node_nao_encontrado, robo_desligado, interrompido. */
+  motivo?: string;
 }
 
 /**
@@ -181,11 +278,13 @@ interface Envios {
   aberturas?: number;
   /** 0.15.0: pedidos da agenda ao celular (wa_atualizar_contatos). */
   contatos?: number;
+  /** 0.23.0, revisão M5: áudios de lead que o atendente transcreveu (cota própria, separada das aberturas do dono). */
+  transcricoes_do_lead?: number;
 }
 
 /** O que se conta por dia: respostas (inclui grupo, conversa nova e arquivo), conversas novas, reações, pedidos de histórico, mídias abertas e pedidos da agenda. */
-export type Contagem = "envios" | "novas" | "reacoes" | "historico" | "aberturas" | "contatos";
-const CAMPO_DA_CONTAGEM = { envios: "quantidade", novas: "novas", reacoes: "reacoes", historico: "historico", aberturas: "aberturas", contatos: "contatos" } as const;
+export type Contagem = "envios" | "novas" | "reacoes" | "historico" | "aberturas" | "contatos" | "transcricoes_do_lead";
+const CAMPO_DA_CONTAGEM = { envios: "quantidade", novas: "novas", reacoes: "reacoes", historico: "historico", aberturas: "aberturas", contatos: "contatos", transcricoes_do_lead: "transcricoes_do_lead" } as const;
 
 /** Validade do cache dos metadados dos grupos. */
 export const VALIDADE_DO_CACHE_DE_GRUPOS_MS = 60 * 60_000;
@@ -199,10 +298,14 @@ export function diaLocal(ms: number): string {
 export interface MetaDeGrupo {
   nome: string;
   participantes: number;
+  /** 0.26.0, ticket 04: o dono é admin do grupo (pelos participantes que o WhatsApp mandou). Ausente: o dono não estava na lista (não se sabe). */
+  dono_admin?: boolean;
 }
 export interface CacheDeGrupos {
   em: number;
   grupos: Record<string, MetaDeGrupo>;
+  /** 0.26.0, ticket 04: o cache foi buscado já conferindo se o dono é admin (cache de antes disso é buscado de novo ao conectar). */
+  com_admin?: true;
 }
 
 export class ErroDeBanco extends Error {
@@ -303,7 +406,8 @@ export function nomeCasaComFiltro(nome: string, filtro: string): boolean {
   return soLetras(n).includes(fl);
 }
 
-export function descricaoCurta(m: Pick<MensagemGuardada, "tipo" | "texto">): string {
+export function descricaoCurta(m: Pick<MensagemGuardada, "tipo" | "texto"> & { apagada_para_todos?: number }): string {
+  if (m.apagada_para_todos !== undefined) return "[mensagem apagada]";
   const rotulo: Record<TipoMensagem, string> = {
     texto: "", imagem: "[imagem]", video: "[vídeo]", audio: "[áudio]", nota_de_voz: "[nota de voz]",
     documento: "[documento]", figurinha: "[figurinha]", localizacao: "[localização]", contato: "[contato]", enquete: "[enquete]",
@@ -326,6 +430,8 @@ export interface OpcoesBanco {
   dir: string;
   chave: Buffer;
   maxMensagens?: number;
+  /** 0.24.0, ticket 04: a casa do usuário, onde o Claude Code guarda a transcrição da sessão do robô (`.claude`). Sem isto, o desconectar não apaga transcrição. */
+  casaDoClaude?: string;
 }
 
 export interface OpcoesGravacao {
@@ -354,13 +460,36 @@ export interface PedidoDeAnotacao {
   resumo?: { texto: string; ate: number };
   compromissos?: ReadonlyArray<{ tipo: TipoDeCompromisso; quem_deve: QuemDeve; o_que: string; mensagem_id: string; citacao: string; prazo?: string }>;
   fechar?: ReadonlyArray<{ id: string; estado: Exclude<EstadoDoCompromisso, "aberto">; evidencia_mensagem_id?: string }>;
+  /** 0.30.0, ticket 02: traz de volta aos abertos um compromisso fechado (o "não era do dono" da reavaliação, o "não é comigo"). */
+  reabrir?: ReadonlyArray<{ id: string }>;
 }
 
 export interface ResultadoDaAnotacao {
   resumo?: { ate: number };
   gravados: Array<{ posicao: number; compromisso: Compromisso; novo: boolean }>;
   fechados: Array<{ posicao: number; compromisso: Compromisso }>;
-  recusados: Array<{ lista: "compromissos" | "fechar"; posicao: number; motivo: string }>;
+  reabertos: Array<{ posicao: number; compromisso: Compromisso }>;
+  recusados: Array<{ lista: "compromissos" | "fechar" | "reabrir"; posicao: number; motivo: string }>;
+}
+
+/** 0.30.0, ticket 02: o que a conferência do compromisso sabe do destino de cada mensagem. */
+export interface OpcoesDaAnotacao {
+  /** 0.30.0, ticket 01: os textos como a IA os viu (a citação vale contra eles). */
+  textosVistos?: (m: MensagemGuardada) => readonly string[];
+  /** O destino da mensagem citada (guardado no compromisso). */
+  destinoDe?: (m: MensagemGuardada) => DestinoDaMensagem | undefined;
+  /** Compromisso `quem_deve: dono`: devolve a frase da recusa, ou undefined se pode gravar (o leitor de grupos usa). */
+  recusaDoDono?: (m: MensagemGuardada, destino: DestinoDaMensagem | undefined) => string | undefined;
+}
+
+/** 0.30.0, ticket 02: o que a reavaliação única dos compromissos abertos fez (só contagens). */
+export interface ContagemDaReavaliacao {
+  /** Abertos do dono, em grupo, com a mensagem calculada. */
+  reavaliados: number;
+  nao_era_do_dono: number;
+  a_conferir: number;
+  /** A mensagem citada não está mais guardada: fica como estava. */
+  sem_mensagem: number;
 }
 
 /** 0.11.0: o valor de `prazo` que tira o prazo de um compromisso já gravado. */
@@ -373,7 +502,7 @@ interface Jeito {
   regras: Regra[];
   edicoes: EdicaoGuardada[];
   envios: EnvioDoRascunho[];
-  /** Cartões de rascunho cancelados ou vencidos: só a contagem, nunca o texto. */
+  /** Rascunhos (pedidos de confirmação) cancelados ou vencidos: só a contagem, nunca o texto. */
   desistencias: { cancelados: number; expirados: number };
 }
 
@@ -412,6 +541,9 @@ export interface ResultadoDoAprendizado {
 
 const MEMORIA_VAZIA = (): Memoria => ({ versao: 1, resumos: {}, compromissos: [] });
 
+/** 0.30.0, ticket 02: o destino e o motivo como ficam no compromisso (sem motivo, o campo sai). */
+const comDestino = (d: DestinoDaMensagem): Pick<Compromisso, "destino" | "motivo"> => ({ destino: d.destino, ...(d.motivo ? { motivo: d.motivo } : {}) });
+
 const INDICE_VAZIO = (): Indice => ({ versao: 1, conversas: {}, ultima_recebida_ts: null, lid_para_pn: {}, nomes: {} });
 const CONFIG_VAZIA = (): ConfigDoBanco => ({ versao: 1, grupos_permitidos: [], bloqueados: [] });
 
@@ -429,8 +561,11 @@ export class Banco {
   /** Linhas que não abriram (adulteradas ou de outra chave) desde a partida. */
   linhasIlegiveis = 0;
 
+  readonly #casaDoClaude: string | undefined;
+
   constructor(opcoes: OpcoesBanco) {
     this.dir = opcoes.dir;
+    this.#casaDoClaude = opcoes.casaDoClaude;
     this.#chave = opcoes.chave;
     this.#max = opcoes.maxMensagens ?? MAXIMO_DE_MENSAGENS_POR_CONVERSA;
     garantirPasta(this.dir);
@@ -579,14 +714,222 @@ export class Banco {
     return this.config().envio_ligado === true;
   }
 
-  /** Liga ou desliga o envio. Só o clique no cartão do wa_envio chega aqui. Devolve se mudou. */
+  /** Liga ou desliga o envio. Só o sim do dono no formulário do wa_envio chega aqui. Devolve se mudou. */
   definirEnvio(ligado: boolean): boolean {
     return this.#mudar(() => {
       const c = structuredClone(this.config());
+      // 0.21.0: religar o envio (só pelo sim do dono no formulário do wa_envio) tira o alerta da conta que o travou.
+      if (ligado && this.alerta()) apagarArquivo(unir(this.dir, "alerta.enc"));
       if ((c.envio_ligado === true) === ligado) return false;
       c.envio_ligado = ligado;
       this.#gravarConfig(c);
       return true;
+    });
+  }
+
+  // ---------- 0.22.0: robô ----------
+
+  roboLigado(): boolean {
+    return this.config().robo_ligado === true;
+  }
+
+  /** Quando o robô foi ligado pela última vez (ms), se está ligado. */
+  roboLigadoEm(): number | undefined {
+    const c = this.config();
+    return c.robo_ligado === true ? c.robo_ligado_em : undefined;
+  }
+
+  /** Liga ou desliga o robô. Ligar só chega aqui pelo sim do dono no formulário do wa_robo. Devolve se mudou. */
+  definirRobo(ligado: boolean, agora: number): boolean {
+    return this.#mudar(() => {
+      const c = structuredClone(this.config());
+      if ((c.robo_ligado === true) === ligado) return false;
+      c.robo_ligado = ligado;
+      if (ligado) c.robo_ligado_em = agora;
+      else delete c.robo_ligado_em;
+      this.#gravarConfig(c);
+      return true;
+    });
+  }
+
+  /** O dono ligou o robô com o formulário que fala do acesso total (0.24.0; até a 0.26, o cartão). Chamado só depois do sim. */
+  aceitarAcessoTotal(): void {
+    this.#mudar(() => {
+      const c = structuredClone(this.config());
+      if (c.acesso_total_aceito === true) return;
+      c.acesso_total_aceito = true;
+      this.#gravarConfig(c);
+    });
+  }
+
+  /**
+   * 0.24.0, ticket 02: robô que estava ligado antes do acesso total (ligado sem o aceite) é desligado, e o aviso fica pendente até o
+   * dono recebê-lo. Devolve se desligou agora.
+   */
+  migrarRoboParaAcessoTotal(agora: number): boolean {
+    return this.#mudar(() => {
+      const c = structuredClone(this.config());
+      if (c.robo_ligado !== true || c.acesso_total_aceito === true) return false;
+      c.robo_ligado = false;
+      delete c.robo_ligado_em;
+      c.aviso_de_acesso_total_pendente = true;
+      this.#gravarConfig(c);
+      void agora;
+      return true;
+    });
+  }
+
+  avisoDeAcessoTotalPendente(): boolean {
+    return this.config().aviso_de_acesso_total_pendente === true;
+  }
+
+  limparAvisoDeAcessoTotal(): void {
+    this.#mudar(() => {
+      const c = structuredClone(this.config());
+      if (c.aviso_de_acesso_total_pendente !== true) return;
+      delete c.aviso_de_acesso_total_pendente;
+      this.#gravarConfig(c);
+    });
+  }
+
+  /** 0.24.0, ticket 03: a sessão contínua da conversa comigo mesmo, se houver. */
+  sessaoDoRobo(): SessaoDoRobo | undefined {
+    return this.config().sessao_do_robo;
+  }
+
+  /**
+   * Guarda (ou, com undefined, apaga) a sessão contínua da conversa comigo mesmo. 0.25.0, ticket 04: na MESMA sessão (mesmo id), a marca
+   * de conteúdo de fora nunca some (quem atualiza só a hora não apaga a marca que o fim de um turno acabou de gravar).
+   */
+  definirSessaoDoRobo(sessao: SessaoDoRobo | undefined): void {
+    this.#mudar(() => {
+      const c = structuredClone(this.config());
+      if (sessao === undefined) {
+        if (c.sessao_do_robo === undefined) return;
+        delete c.sessao_do_robo;
+      } else {
+        const marca = c.sessao_do_robo?.id === sessao.id ? juntarMarcas(c.sessao_do_robo.leu_de_fora, sessao.leu_de_fora) : juntarMarcas(sessao.leu_de_fora, undefined);
+        const { leu_de_fora: _, ...resto } = sessao;
+        c.sessao_do_robo = { ...resto, ...(marca ? { leu_de_fora: marca } : {}) };
+      }
+      this.#gravarConfig(c);
+    });
+  }
+
+  /**
+   * 0.25.0, ticket 04: a sessão `id` leu conteúdo de fora destes tipos (ao fim de um turno da conversa). Só marca se `id` ainda é a sessão
+   * guardada: o turno que acaba depois de "nova conversa" (ou de a sessão trocar) não ressuscita a sessão velha.
+   */
+  marcarSessaoDoRobo(id: string, origens: readonly OrigemDeFora[]): void {
+    this.#mudar(() => {
+      const c = structuredClone(this.config());
+      const atual = c.sessao_do_robo;
+      if (!atual || atual.id !== id) return;
+      const marca = juntarMarcas(atual.leu_de_fora, origens);
+      if (!marca || (atual.leu_de_fora && marca.length === atual.leu_de_fora.length)) return;
+      c.sessao_do_robo = { ...atual, leu_de_fora: marca };
+      this.#gravarConfig(c);
+    });
+  }
+
+  ultimoTurno(): UltimoTurno | undefined {
+    return this.config().ultimo_turno;
+  }
+
+  registrarTurno(turno: UltimoTurno): void {
+    this.#mudar(() => {
+      const c = structuredClone(this.config());
+      c.ultimo_turno = turno;
+      this.#gravarConfig(c);
+    });
+  }
+
+  // ---------- 0.22.0: agendas do robô ----------
+
+  /** As agendas e a guarda de ausência. Sem arquivo ainda, só as duas prontas (desligadas). Só leitura: para mudar, `mudarAgendasDoRobo`. */
+  agendasDoRobo(): DadosDasAgendas {
+    return this.#ler<DadosDasAgendas>("agendas.enc", "agendas", () => ({ agendas: agendasProntas(), guarda: {} }));
+  }
+
+  /** Muda as agendas de uma vez, dentro da trava: `mudar` recebe uma cópia e pode alterá-la; o que ela devolve volta. */
+  mudarAgendasDoRobo<T>(mudar: (dados: DadosDasAgendas) => T): T {
+    return this.#mudar(() => {
+      const dados = structuredClone(this.agendasDoRobo());
+      const r = mudar(dados);
+      this.#gravar("agendas.enc", "agendas", dados);
+      return r;
+    });
+  }
+
+  // ---------- 0.22.0, ticket 05: avisos do robô ----------
+
+  /** O estado dos avisos. Sem arquivo ainda, tudo vazio. Só leitura: para mudar, `mudarAvisosDoRobo`. */
+  avisosDoRobo(): DadosDosAvisos {
+    return this.#ler<DadosDosAvisos>("avisos.enc", "avisos", avisosVazios);
+  }
+
+  /** Muda o estado dos avisos de uma vez, dentro da trava: `mudar` recebe uma cópia e pode alterá-la; o que ela devolve volta. */
+  mudarAvisosDoRobo<T>(mudar: (dados: DadosDosAvisos) => T): T {
+    return this.#mudar(() => {
+      const dados = structuredClone(this.avisosDoRobo());
+      const r = mudar(dados);
+      this.#gravar("avisos.enc", "avisos", dados);
+      return r;
+    });
+  }
+
+  // ---------- 0.23.0: atendente ----------
+
+  /** A ficha, as conversas atendidas e os rascunhos. Sem arquivo ainda, tudo vazio. Só leitura: para mudar, `mudarAtendenteDoRobo`. */
+  atendenteDoRobo(): DadosDoAtendente {
+    return this.#ler<DadosDoAtendente>("atendente.enc", "atendente", atendenteVazio);
+  }
+
+  /** Muda o atendente de uma vez, dentro da trava: `mudar` recebe uma cópia e pode alterá-la; o que ela devolve volta. */
+  mudarAtendenteDoRobo<T>(mudar: (dados: DadosDoAtendente) => T): T {
+    return this.#mudar(() => {
+      const dados = structuredClone(this.atendenteDoRobo());
+      const r = mudar(dados);
+      this.#gravar("atendente.enc", "atendente", dados);
+      return r;
+    });
+  }
+
+  /** Tira a marca de atender e os rascunhos de uma conversa (apagar e bloquear a conversa levam junto). */
+  #tirarAtendente(jid: string): void {
+    const d = this.atendenteDoRobo();
+    if (!d.conversas.some((c) => c.chave === jid) && !d.rascunhos.some((r) => r.conversa === jid) && !(d.salas ?? []).some((s) => s.grupo === jid) && !d.leitor?.marcas[jid] && !d.leitor?.pendentes.some((p) => p.grupo === jid) && !d.fichas?.arquivos[jid] && !d.fichas?.espera_ate?.[jid] && !d.fichas?.pedidas?.[jid] && !d.fichas?.pouca_conversa_ate?.[jid] && !d.grupos?.modos[jid] && !d.grupos?.resumos[jid] && !d.grupos?.lidos[jid] && !d.grupos?.papeis?.[jid] && !d.calibracao?.exemplos.some((e) => e.conversa === jid) && !d.calibracao?.amostra?.itens.some((i) => i.conversa === jid) && !d.calibracao?.rotulos?.some((r) => r.conversa === jid)) return;
+    this.mudarAtendenteDoRobo((x) => {
+      x.conversas = x.conversas.filter((c) => c.chave !== jid);
+      x.rascunhos = x.rascunhos.filter((r) => r.conversa !== jid);
+      // Ticket 04: tirar o grupo da leitura (ou apagar a conversa dele) desfaz a sala.
+      if (x.salas) x.salas = x.salas.filter((s) => s.grupo !== jid);
+      // Ticket 05: o leitor esquece o grupo (até onde leu e os rascunhos que esperavam para sair).
+      if (x.leitor) {
+        delete x.leitor.marcas[jid];
+        x.leitor.pendentes = x.leitor.pendentes.filter((p) => p.grupo !== jid);
+      }
+      // 0.26.0, ticket 02: as fichas esquecem a pessoa (o arquivo no cérebro é do dono e fica onde está).
+      if (x.fichas) {
+        delete x.fichas.arquivos[jid];
+        if (x.fichas.espera_ate) delete x.fichas.espera_ate[jid];
+        // 0.28.0, ticket 02: a fila das fichas pedidas e a espera por pouca conversa também.
+        if (x.fichas.pedidas) delete x.fichas.pedidas[jid];
+        if (x.fichas.pouca_conversa_ate) delete x.fichas.pouca_conversa_ate[jid];
+      }
+      // 0.26.0, ticket 04: o grupo esquece o modo que o dono escolheu e as marcas do resumo (a fonte no cérebro fica onde está).
+      if (x.grupos) {
+        delete x.grupos.modos[jid];
+        delete x.grupos.resumos[jid];
+        delete x.grupos.lidos[jid];
+        // 0.30.0, ticket 03: e o papel do dono nele.
+        if (x.grupos.papeis) delete x.grupos.papeis[jid];
+      }
+      // 0.30.0, ticket 02: os exemplos "não é comigo" da conversa (só ids, mas são dela).
+      if (x.calibracao) x.calibracao.exemplos = x.calibracao.exemplos.filter((e) => e.conversa !== jid);
+      // 0.30.0, ticket 05: e a amostra e as respostas do dono da calibração (só ids, mas são dela). A medida guardada (só números) fica.
+      if (x.calibracao?.amostra) x.calibracao.amostra.itens = x.calibracao.amostra.itens.filter((i) => i.conversa !== jid);
+      if (x.calibracao?.rotulos) x.calibracao.rotulos = x.calibracao.rotulos.filter((r) => r.conversa !== jid);
     });
   }
 
@@ -620,7 +963,7 @@ export class Banco {
       }
       for (const p of pedidos) e[CAMPO_DA_CONTAGEM[p.tipo]] = (e[CAMPO_DA_CONTAGEM[p.tipo]] ?? 0) + 1;
       this.#gravar("envios.enc", "envios", e satisfies Envios);
-      return { envios: e.quantidade, novas: e.novas ?? 0, reacoes: e.reacoes ?? 0, historico: e.historico ?? 0, aberturas: e.aberturas ?? 0, contatos: e.contatos ?? 0 };
+      return { envios: e.quantidade, novas: e.novas ?? 0, reacoes: e.reacoes ?? 0, historico: e.historico ?? 0, aberturas: e.aberturas ?? 0, contatos: e.contatos ?? 0, transcricoes_do_lead: e.transcricoes_do_lead ?? 0 };
     });
   }
 
@@ -708,7 +1051,7 @@ export class Banco {
    * fechamentos. `ate` inválido lança antes de gravar qualquer coisa; um compromisso ou fechamento que não confere é
    * recusado com o motivo e os outros entram.
    */
-  anotar(jidBruto: string, pedido: PedidoDeAnotacao, agora: number): ResultadoDaAnotacao {
+  anotar(jidBruto: string, pedido: PedidoDeAnotacao, agora: number, opcoes: OpcoesDaAnotacao = {}): ResultadoDaAnotacao {
     const jid = normalizar(jidBruto);
     return this.#mudar(() => {
       const mensagens = this.lerMensagens(jid);
@@ -722,7 +1065,7 @@ export class Banco {
       }
       const porId = new Map(mensagens.map((m) => [m.id, m]));
       const mem = structuredClone(this.#memoria());
-      const r: ResultadoDaAnotacao = { gravados: [], fechados: [], recusados: [] };
+      const r: ResultadoDaAnotacao = { gravados: [], fechados: [], reabertos: [], recusados: [] };
       if (pedido.resumo) {
         mem.resumos[jid] = { texto: pedido.resumo.texto.trim(), ate: pedido.resumo.ate, escrito_em: agora };
         r.resumo = { ate: pedido.resumo.ate };
@@ -735,8 +1078,13 @@ export class Banco {
         if (citacao === "" || citacao.length > TAMANHO_MAXIMO_DA_CITACAO) { recusar(`citacao tem de ter de 1 a ${TAMANHO_MAXIMO_DA_CITACAO} caracteres`); continue; }
         const m = porId.get(c.mensagem_id);
         if (!m) { recusar("a mensagem não está guardada nesta conversa: use o id que wa_ler_conversa devolveu, da mesma conversa"); continue; }
-        const onde = ondeEstaACitacao(m, citacao);
+        // 0.30.0, ticket 01: vale também a frase copiada do texto como a IA o viu (com as menções trocadas por nome).
+        const onde = ondeEstaACitacao(m, citacao) ?? ((opcoes.textosVistos?.(m) ?? []).some((t) => ondeEstaACitacao({ texto: t }, citacao)) ? "texto" : undefined);
         if (!onde) { recusar("a citação não está nessa mensagem: copie a frase exata (com maiúsculas e acentos; só os espaços podem variar), do texto ou da transcrição"); continue; }
+        // 0.30.0, ticket 02: o destino da mensagem (guardado no compromisso) e, no leitor de grupos, a recusa do que não é do dono.
+        const destino = opcoes.destinoDe?.(m);
+        const recusa = c.quem_deve === "dono" ? opcoes.recusaDoDono?.(m, destino) : undefined;
+        if (recusa) { recusar(recusa); continue; }
         // 0.11.0: `prazo: "nenhum"` tira o prazo; sem o campo, regravar mantém o prazo que já havia (o modelo costuma
         // regravar só para corrigir o texto, e perdia o prazo sem querer).
         const semPrazo = c.prazo !== undefined && c.prazo.trim().toLowerCase() === PRAZO_NENHUM;
@@ -754,6 +1102,7 @@ export class Banco {
           existente.citacao_em = onde;
           if (semPrazo) delete existente.prazo;
           else if (prazo !== undefined) existente.prazo = prazo;
+          if (destino) Object.assign(existente, comDestino(destino));
           r.gravados.push({ posicao: i + 1, compromisso: structuredClone(existente), novo: false });
           continue;
         }
@@ -781,6 +1130,7 @@ export class Banco {
           ...(prazo !== undefined ? { prazo } : {}),
           estado: "aberto",
           criado_em: agora,
+          ...(destino ? comDestino(destino) : {}),
         };
         mem.compromissos.push(novo);
         r.gravados.push({ posicao: i + 1, compromisso: structuredClone(novo), novo: true });
@@ -800,7 +1150,22 @@ export class Banco {
         else delete c.evidencia_mensagem_id;
         r.fechados.push({ posicao: i + 1, compromisso: structuredClone(c) });
       }
-      if (r.resumo || r.gravados.length > 0 || r.fechados.length > 0) this.#gravarMemoria(mem, agora);
+      // 0.30.0, ticket 02: a volta atrás (o "não era do dono" da reavaliação, o "não é comigo", um fechado por engano).
+      for (const [i, f] of (pedido.reabrir ?? []).entries()) {
+        const recusar = (motivo: string) => r.recusados.push({ lista: "reabrir", posicao: i + 1, motivo });
+        const c = mem.compromissos.find((x) => x.id === f.id && x.conversa === jid);
+        if (!c) { recusar("não há compromisso com esse id nesta conversa: veja wa_memoria"); continue; }
+        if (c.estado === "aberto") { recusar("esse compromisso já está aberto"); continue; }
+        const abertos = mem.compromissos.filter((x) => x.conversa === jid && x.estado === "aberto").length;
+        if (abertos >= ABERTOS_POR_CONVERSA) { recusar(`esta conversa já tem ${ABERTOS_POR_CONVERSA} compromissos abertos (o máximo)`); continue; }
+        c.estado = "aberto";
+        delete c.fechado_em;
+        delete c.evidencia_mensagem_id;
+        delete c.a_conferir;
+        c.reaberto_em = agora;
+        r.reabertos.push({ posicao: i + 1, compromisso: structuredClone(c) });
+      }
+      if (r.resumo || r.gravados.length > 0 || r.fechados.length > 0 || r.reabertos.length > 0) this.#gravarMemoria(mem, agora);
       if (r.resumo) {
         // Uma chamada faz as duas coisas: o resumo e a marca de até onde a IA leu.
         const marcas = structuredClone(this.#marcas());
@@ -808,6 +1173,42 @@ export class Banco {
         this.#gravar("marcas.enc", "marcas", marcas);
       }
       return r;
+    });
+  }
+
+  /**
+   * 0.30.0, ticket 02: os compromissos abertos do dono passam uma vez pela regra nova do destino (na partida da versão nova; a marca fica
+   * no config). Cada aberto `quem_deve: dono`, em grupo, com a mensagem citada guardada, tem o destino calculado (`destinoDe`; null = a
+   * mensagem não está mais guardada): para todos ou para outra pessoa sai dos abertos como `nao_era_do_dono` (sem apagar; `reabrir`
+   * traz de volta); sem destinatário fica aberto e marcado `a_conferir` (sem papel do dono no grupo, ninguém sabe se é dele). Devolve as
+   * contagens, ou undefined se já tinha passado.
+   */
+  reavaliarCompromissosDoDono(destinoDe: (c: Compromisso) => DestinoDaMensagem | undefined | null, agora: number): ContagemDaReavaliacao | undefined {
+    return this.#mudar(() => {
+      const config = structuredClone(this.config());
+      if (config.compromissos_reavaliados_em !== undefined) return undefined;
+      const n: ContagemDaReavaliacao = { reavaliados: 0, nao_era_do_dono: 0, a_conferir: 0, sem_mensagem: 0 };
+      const mem = structuredClone(this.#memoria());
+      for (const c of mem.compromissos) {
+        if (c.estado !== "aberto" || c.quem_deve !== "dono" || !ehGrupo(c.conversa)) continue;
+        const d = destinoDe(c);
+        if (d === null) { n.sem_mensagem++; continue; }
+        if (d === undefined) continue; // mensagem do próprio dono (promessa dele): sem destino
+        n.reavaliados++;
+        Object.assign(c, comDestino(d));
+        if (d.destino === "para_todos" || d.destino === "para_outra_pessoa") {
+          c.estado = "nao_era_do_dono";
+          c.fechado_em = agora;
+          n.nao_era_do_dono++;
+        } else if (d.destino === "sem_destinatario") {
+          c.a_conferir = true;
+          n.a_conferir++;
+        }
+      }
+      if (n.reavaliados > 0) this.#gravarMemoria(mem, agora);
+      config.compromissos_reavaliados_em = agora;
+      this.#gravarConfig(config);
+      return n;
     });
   }
 
@@ -858,7 +1259,7 @@ export class Banco {
     this.#gravarMemoria(m);
   }
 
-  // ---------- aprendizado (0.12.0): tipos das conversas, regras de forma e edições dos cartões ----------
+  // ---------- aprendizado (0.12.0): tipos das conversas, regras de forma e edições dos rascunhos ----------
 
   #jeito(): Jeito {
     return this.#ler<Jeito>("jeito.enc", "jeito", JEITO_VAZIO);
@@ -943,7 +1344,7 @@ export class Banco {
   }
 
   /**
-   * Um cartão de rascunho foi confirmado e a mensagem saiu: guarda a medida do envio e, se o dono editou de verdade
+   * Um rascunho foi confirmado pelo dono e a mensagem saiu: guarda a medida do envio e, se o dono editou de verdade
    * (edição não mínima), o par rascunho/enviado. Devolve a marca. Quem chama confere se o aprendizado está ligado.
    */
   guardarEnvioDeRascunho(par: { conversa: string; mensagem_id: string; ferramenta: FerramentaDoRascunho; rascunho: string; enviado: string; em: number }): MarcaDoRascunho {
@@ -983,7 +1384,7 @@ export class Banco {
     return marca;
   }
 
-  /** Cartão de rascunho cancelado ou vencido: só a contagem (o texto nunca é guardado). */
+  /** Rascunho (pedido de confirmação) cancelado ou vencido: só a contagem (o texto nunca é guardado). */
   contarRascunhoSemEnvio(motivo: "cancelado" | "expirado"): void {
     this.#mudar(() => {
       const j = structuredClone(this.#jeito());
@@ -1355,7 +1756,7 @@ export class Banco {
 
   /** Guarda os metadados buscados no WhatsApp e atualiza o nome dos grupos escolhidos. */
   guardarGrupos(grupos: Record<string, MetaDeGrupo>, em: number): CacheDeGrupos {
-    const cache = { em, grupos };
+    const cache: CacheDeGrupos = { em, grupos, com_admin: true };
     this.guardarCacheDeGrupos(cache);
     for (const [jid, g] of Object.entries(grupos)) if (g.nome && this.grupoPermitido(jid)) this.definirNome(jid, g.nome, PRIORIDADE.contato);
     return cache;
@@ -1529,8 +1930,12 @@ export class Banco {
     return guardado === undefined || autor.numero === undefined || guardado === autor.numero;
   }
 
-  /** Apagada para todos por quem escreveu: a linha sai do banco. Devolve se apagou. */
-  apagarMensagem(jidBruto: string, id: string, autor: { de_mim: boolean; numero?: string }): boolean {
+  /**
+   * Apagada para todos por quem escreveu. Mensagem do dono: a linha sai do banco (como antes). 0.21.0: mensagem de outra
+   * pessoa fica como marca `apagada_para_todos` (a data), sem texto, mídia, transcrição, citação nem enquete: o conteúdo
+   * sai do disco e, com ele, da busca (o índice relê a conversa pelo carimbo do arquivo). Devolve se apagou.
+   */
+  apagarMensagem(jidBruto: string, id: string, autor: { de_mim: boolean; numero?: string }, em?: number): boolean {
     const jid = normalizar(jidBruto);
     return this.#mudar(() => {
       const atuais = this.lerMensagens(jid);
@@ -1539,21 +1944,138 @@ export class Banco {
       this.#memoriaDaMensagem(jid, alvo, true);
       // 0.12.0: o par rascunho/enviado de uma mensagem que o dono apagou para todos sai junto.
       if (alvo.de_mim) this.#jeitoDaMensagem(jid, alvo.id);
-      this.#regravar(jid, atuais.filter((m) => m !== alvo));
+      if (alvo.de_mim) this.#regravar(jid, atuais.filter((m) => m !== alvo));
+      else this.#regravar(jid, atuais.map((m) => (m === alvo ? Banco.#marcaDeApagada(m, em ?? Date.now()) : m)));
       return true;
     });
   }
 
-  /** Editada por quem escreveu: o texto guardado vira o novo, com a marca `editada`. Devolve se mudou. */
-  editarMensagem(jidBruto: string, id: string, texto: string, autor: { de_mim: boolean; numero?: string }): boolean {
+  /** 0.21.0: o que fica de uma mensagem de outra pessoa apagada para todos: só a chave, quem escreveu e a data. */
+  static #marcaDeApagada(m: MensagemGuardada, em: number): MensagemGuardada {
+    return {
+      id: m.id,
+      ts: m.ts,
+      de_mim: m.de_mim,
+      tipo: m.tipo,
+      ...(m.remetente ? { remetente: m.remetente } : {}),
+      ...(m.participante ? { participante: m.participante } : {}),
+      apagada_para_todos: em,
+    };
+  }
+
+  /** Editada por quem escreveu: o texto guardado vira o novo, com a marca `editada` (e, 0.21.0, `editada_em`). Devolve se mudou. */
+  editarMensagem(jidBruto: string, id: string, texto: string, autor: { de_mim: boolean; numero?: string }, em?: number): boolean {
     const jid = normalizar(jidBruto);
     return this.#mudar(() => {
       const atuais = this.lerMensagens(jid);
       const alvo = atuais.find((m) => m.id === id);
-      if (!alvo || !Banco.#mesmoAutor(alvo, autor)) return false;
+      if (!alvo || !Banco.#mesmoAutor(alvo, autor) || alvo.apagada_para_todos !== undefined) return false;
       this.#memoriaDaMensagem(jid, alvo, false);
-      this.#regravar(jid, atuais.map((m) => (m === alvo ? { ...m, texto, editada: true } : m)));
+      this.#regravar(jid, atuais.map((m) => (m === alvo ? { ...m, texto, editada: true, editada_em: em ?? Date.now() } : m)));
       return true;
+    });
+  }
+
+  /**
+   * 0.21.0: várias mudanças em mensagens guardadas de uma conversa, numa gravação só (reações, recibos, votos). Cada
+   * `mudar` recebe a mensagem e devolve a nova (ou undefined: nada muda). Recusa conversa que não pode ser gravada.
+   * Devolve quantas mensagens mudaram.
+   */
+  alterarMensagens(jidBruto: string, mudancas: ReadonlyArray<{ id: string; mudar: (m: MensagemGuardada) => MensagemGuardada | undefined }>): number {
+    const jid = normalizar(jidBruto);
+    if (mudancas.length === 0) return 0;
+    return this.#mudar(() => {
+      if (!this.aceitaGravar(jid)) return 0;
+      const atuais = this.lerMensagens(jid);
+      if (atuais.length === 0) return 0;
+      const porId = new Map(atuais.map((m, i) => [m.id, i]));
+      const novas = [...atuais];
+      const mudaram = new Set<number>();
+      for (const { id, mudar } of mudancas) {
+        const i = porId.get(id);
+        if (i === undefined) continue;
+        const nova = mudar(novas[i]!);
+        if (nova === undefined) continue;
+        novas[i] = nova;
+        mudaram.add(i);
+      }
+      if (mudaram.size > 0) this.#regravar(jid, novas);
+      return mudaram.size;
+    });
+  }
+
+  // ---------- 0.21.0: eventos da conversa (ligações, entradas e saídas do grupo) ----------
+
+  #arquivoDeEventos(jid: string): string {
+    return unir(this.dir, "conversas", `${nomeDoArquivo(this.#chave, `eventos:${jid}`)}.jsonl`);
+  }
+
+  lerEventos(jidBruto: string): EventoGuardado[] {
+    const jid = normalizar(jidBruto);
+    const bruto = lerOuNulo(this.#arquivoDeEventos(jid));
+    if (bruto === null) return [];
+    const saida: EventoGuardado[] = [];
+    for (const linha of bruto.split("\n")) {
+      if (linha === "") continue;
+      try {
+        saida.push(JSON.parse(abrir(this.#chave, `evt:${jid}`, linha)) as EventoGuardado);
+      } catch {
+        this.linhasIlegiveis++;
+      }
+    }
+    return saida;
+  }
+
+  #gravarEventos(jid: string, eventos: readonly EventoGuardado[]): void {
+    if (eventos.length === 0) {
+      apagarArquivo(this.#arquivoDeEventos(jid));
+      return;
+    }
+    gravarAtomico(this.#arquivoDeEventos(jid), eventos.map((e) => selar(this.#chave, `evt:${jid}`, JSON.stringify(e))).join("\n") + "\n");
+  }
+
+  /**
+   * Guarda (ou troca, pelo id) um evento da conversa. Mesmos filtros das mensagens (`aceitaGravar`: "nunca ler", grupo
+   * escolhido, status, canal). Ordenado por data, no máximo MAXIMO_DE_EVENTOS_POR_CONVERSA. Devolve se gravou.
+   */
+  gravarEvento(jidBruto: string, evento: EventoGuardado): boolean {
+    const jid = normalizar(jidBruto);
+    return this.#mudar(() => {
+      if (!this.aceitaGravar(jid)) return false;
+      const outros = this.lerEventos(jid).filter((e) => e.id !== evento.id);
+      const todos = [...outros, evento].sort((a, b) => a.ts - b.ts).slice(-MAXIMO_DE_EVENTOS_POR_CONVERSA);
+      this.#gravarEventos(jid, todos);
+      return true;
+    });
+  }
+
+  /** O evento de um id, se guardado (para a ligação atualizar a situação). */
+  evento(jidBruto: string, id: string): EventoGuardado | undefined {
+    return this.lerEventos(jidBruto).find((e) => e.id === id);
+  }
+
+  // ---------- 0.21.0: alerta da conta ----------
+
+  /** O alerta da conta, se houver (alerta.enc: só tipo, data e código; fica depois do wa_desconectar, como a contagem do dia). */
+  alerta(): AlertaDaConta | undefined {
+    return this.#ler<AlertaDaConta | null>("alerta.enc", "alerta", () => null) ?? undefined;
+  }
+
+  /**
+   * Grava o alerta e, se `travar`, desliga o envio (o mesmo estado do wa_envio desligado). Religar continua exigindo o
+   * sim do dono no formulário do wa_envio (definirEnvio(true) tira o alerta). Devolve se o envio estava ligado e foi travado agora.
+   */
+  registrarAlerta(alerta: Omit<AlertaDaConta, "envio_travado">, travar: boolean): boolean {
+    return this.#mudar(() => {
+      const estava = this.envioLigado();
+      if (travar && estava) {
+        const c = structuredClone(this.config());
+        c.envio_ligado = false;
+        this.#gravarConfig(c);
+      }
+      const anterior = this.alerta();
+      this.#gravar("alerta.enc", "alerta", { ...alerta, envio_travado: travar || anterior?.envio_travado === true } satisfies AlertaDaConta);
+      return travar && estava;
     });
   }
 
@@ -1810,6 +2332,13 @@ export class Banco {
       this.#moverMarca(lid, pn);
       // 0.12.0: o aprendizado também (tipo, regras da conversa, edições), antes de a conversa do LID ser apagada.
       this.#juntarJeito(pn, this.#tirarJeito(lid));
+      // 0.21.0: os eventos do LID vão para o número.
+      const eventosDoLid = this.lerEventos(lid);
+      if (eventosDoLid.length > 0) {
+        const juntos = new Map([...this.lerEventos(pn), ...eventosDoLid].map((e) => [e.id, e]));
+        this.#gravarEventos(pn, [...juntos.values()].sort((a, b) => a.ts - b.ts).slice(-MAXIMO_DE_EVENTOS_POR_CONVERSA));
+        apagarArquivo(this.#arquivoDeEventos(lid));
+      }
       const doLid = ind.conversas[lid];
       if (!doLid) return;
       const mensagens = this.lerMensagens(lid);
@@ -1936,8 +2465,11 @@ export class Banco {
     return this.#mudar(() => {
       const n = this.lerMensagens(jid).length;
       apagarArquivo(this.#arquivoDe(jid));
+      // 0.21.0: os eventos (ligações, entradas e saídas) vão junto.
+      apagarArquivo(this.#arquivoDeEventos(jid));
       this.#apagarMarca(jid);
       this.#tirarMemoria(jid);
+      this.#tirarAtendente(jid);
       // 0.12.0: apagar a conversa apaga o que se aprendeu dela.
       this.#tirarJeito(jid);
       const ind = this.#indiceParaMudar();
@@ -1966,8 +2498,18 @@ export class Banco {
       }
     };
     this.#mudar(() => {
+      // 0.24.0, ticket 04: o id da sessão do robô sai do config.enc, que é apagado logo abaixo: a transcrição que o Claude Code guardou em
+      // ~/.claude vai antes. Config que não abre (chave perdida): o id se perdeu e não há como achar a transcrição com segurança.
+      if (this.#casaDoClaude) {
+        try {
+          const id = this.sessaoDoRobo()?.id;
+          if (id) apagarTranscricaoDaSessao(id, this.#casaDoClaude);
+        } catch {
+          /* o config não abriu: nada a achar */
+        }
+      }
       tentar("conversas", () => apagarPasta(unir(this.dir, "conversas")));
-      for (const f of ["indice.enc", "config.enc", "grupos.enc", "marcas.enc", "memoria.enc", "jeito.enc"]) tentar(f, () => apagarArquivo(unir(this.dir, f)));
+      for (const f of ["indice.enc", "config.enc", "grupos.enc", "marcas.enc", "memoria.enc", "jeito.enc", "agendas.enc", "avisos.enc", "atendente.enc"]) tentar(f, () => apagarArquivo(unir(this.dir, f)));
       // Temporários de uma gravação interrompida (pasta.ts, gravarAtomico): também levam dado cifrado.
       for (const f of listar(this.dir)) if (f.endsWith(".tmp")) tentar(f, () => apagarArquivo(unir(this.dir, f)));
       tentar("envios.enc", () => {
@@ -1984,6 +2526,7 @@ export class Banco {
             historico: PEDIDOS_DE_HISTORICO_MAXIMO,
             aberturas: ABERTURAS_POR_DIA,
             contatos: ATUALIZACOES_DE_CONTATOS_POR_DIA,
+            transcricoes_do_lead: TRANSCRICOES_DO_LEAD_POR_DIA,
           } satisfies Envios);
         }
       });
@@ -2043,6 +2586,22 @@ export class Banco {
     const j = normalizar(jid);
     const ind = this.#indice();
     return ind.conversas[j]?.nome ?? ind.nomes[j]?.nome;
+  }
+
+  /**
+   * 0.23.0, ticket 03: de onde veio o nome que se conhece desta conversa (a melhor origem entre a conversa e os contatos guardados),
+   * ou undefined se não há nome de verdade (só número). O atendente usa para saber se a pessoa está na agenda do dono.
+   */
+  origemDoNomeConhecido(jid: string): OrigemDoNome | undefined {
+    const j = normalizar(jid);
+    const ind = this.#indice();
+    const e = ind.conversas[j];
+    const n = ind.nomes[j];
+    const origens = [
+      e ? origemDoNome({ ...(e.nome ? { nome: e.nome } : {}), prioridade_nome: e.prioridade_nome, ...(e.origem_do_nome ? { origem_do_nome: e.origem_do_nome } : {}) }) : undefined,
+      n ? origemDoNome({ nome: n.nome, prioridade_nome: n.prioridade, ...(n.origem_do_nome ? { origem_do_nome: n.origem_do_nome } : {}) }) : undefined,
+    ].filter((o): o is OrigemDoNome => o !== undefined);
+    return origens.find((o) => o !== "publico") ?? origens[0];
   }
 
   /** Jids individuais com este nome exato (sem acento nem maiúscula), entre conversas e contatos conhecidos. */

@@ -1,10 +1,11 @@
-// Confirmação pelo cartão no chat (adaptado do MCP do Instagram, src/ferramentas/confirmacao.ts):
+// O cartão do pareamento (adaptado do MCP do Instagram, src/ferramentas/confirmacao.ts). Desde a 0.27.0 o cartão é SÓ do
+// pareamento, porque ele mostra o QR (ou o código de 8 letras); as outras 18 ações pedem o "sim" no formulário do app.
 // - o cartão (resource ui://), servido no endereço com versão e no apelido fixo;
-// - wa_confirmar e wa_cancelar: visíveis ao modelo; wa_confirmar só funciona com o código que chegou numa mensagem do dono.
-//   Numa resposta (texto editável), a mensagem do dono SEMPRE traz o texto e o código preso a ele, editado ou não;
-//   o wa_confirmar recusa o código sem o texto. O código cru só vale pelo wa_confirmar_tela (do cartão);
+// - wa_confirmar e wa_cancelar: visíveis ao modelo, só para pedido de pareamento; wa_confirmar só funciona com o código
+//   que chegou numa mensagem do dono (o código DE CONVERSA, ver src/confirmacao.ts);
 // - wa_confirmar_tela, wa_cancelar_pedido, wa_estado_pedido_tela e wa_estado_pareamento_tela: `visibility: ["app"]`,
-//   chamadas direto pelo cartão. A última entrega o QR ao cartão (só no `_meta`): o modelo nunca o vê.
+//   chamadas direto pelo cartão, também só para pedido de pareamento. A última entrega o QR ao cartão (só no `_meta`): o
+//   modelo nunca o vê.
 //
 // Pareamento pela aba Code (0.5.0). Lá o cartão não tem `serverTools`: não chama wa_confirmar_tela nem consulta o
 // estado. Então:
@@ -19,11 +20,12 @@
 // O QR vai ao cartão como MATRIZ (tamanho e linhas de 0/1, gerada aqui com a `qrcode`), e o cartão desenha um <svg> no
 // próprio DOM (ui/qr.js), como o Nod faz com o QRCodeSVG. Nada de imagem em data URL.
 
+import { ERRO_DO_NUMERO, numeroDoPareamento } from "../../ui/pareamento.js";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import QRCode from "qrcode";
 import * as z from "zod/v4";
-import type { CaminhoDeConfirmacao } from "../confirmacao.ts";
+import type { CaminhoDeConfirmacao, Situacao } from "../confirmacao.ts";
 import type { Contexto } from "../contexto.ts";
 import { URI_TELA, URI_TELA_FIXA } from "../escrita.ts";
 import { formatarNumero } from "../jid.ts";
@@ -32,18 +34,17 @@ import { limpar, limparProfundo } from "../segredos.ts";
 import { HTML_CONFIRMAR } from "../ui-gerada.ts";
 import { mensagemJaEscaneei, mensagemNovoQr } from "../../ui/pareamento.js";
 
-// Argumentos estritos: nada além de id, código e, numa resposta, o `texto` que o dono viu (editado ou não).
-// O servidor só aceita um `texto` cujo código seja SHA-256(código do pedido + "\n" + texto): o modelo nunca vê o
-// código cru do pedido (nem no chat: o cartão manda só o código preso ao texto), então não consegue aprovar um texto
-// que o dono não viu.
+// Argumentos estritos: nada além de id e código (0.27.0: o pedido de pareamento não tem texto; o `texto` saiu com o
+// cartão das mensagens).
 const EntradaConfirmar = z.strictObject({
-  id: z.string().min(1).max(64).describe("Id do pedido, o mesmo da prévia"),
-  codigo: z.string().min(1).max(128).describe("Código que chegou numa mensagem do dono depois do clique dele. Nunca peça nem adivinhe."),
-  texto: z
-    .string()
-    .max(400_000)
-    .optional()
-    .describe("O texto que veio na mensagem do dono (toda confirmação de resposta traz o texto); copie exatamente, sem mudar nada. Sem texto na mensagem, não passe"),
+  id: z.string().min(1).max(64).describe("Id do pedido de pareamento, o mesmo da prévia"),
+  codigo: z.string().min(1).max(128).describe("Código que chegou numa mensagem do dono depois do clique dele no cartão do pareamento. Nunca peça nem adivinhe."),
+});
+// 0.30.1, ticket 03: o clique do cartão pode trazer o número de "Usar código" (só num pedido que ofereceu a escolha).
+const EntradaConfirmarTela = z.strictObject({
+  id: z.string().min(1).max(64).describe("Id do pedido de pareamento, o mesmo da prévia"),
+  codigo: z.string().min(1).max(128).describe("Código de tela do pedido"),
+  numero: z.string().trim().min(1).max(30).optional().describe("Só no \"Usar código\" do cartão: o número do WhatsApp com DDI e DDD"),
 });
 const EntradaId = z.strictObject({ id: z.string().min(1).max(64).describe("Id do pedido") });
 const EntradaQr = z.strictObject({
@@ -53,7 +54,7 @@ const EntradaQr = z.strictObject({
 const ESCRITA_SEM_VOLTA = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } as const;
 const CANCELAR = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
-export type EtapaDoPareamento = "aguardando_clique" | "gerando_qr" | "qr" | "conectando" | "conectado" | "expirado" | "parado" | "inexistente";
+export type EtapaDoPareamento = "aguardando_clique" | "gerando_qr" | "qr" | "codigo" | "conectando" | "conectado" | "expirado" | "parado" | "inexistente";
 
 /** O QR como matriz: `tamanho` módulos por lado e uma linha de "0"/"1" por fileira ("1" = escuro). */
 export interface MatrizDoQr {
@@ -105,6 +106,11 @@ function instrucaoDoQr(id: string, s: SituacaoDoPareamento): string {
         `O QR do pareamento está no cartão; você não vê o QR, e não precisa. Diga ao dono, em uma frase, para ler o QR com o celular ` +
         `(WhatsApp > Configurações > Aparelhos conectados > Conectar um aparelho) antes de ele vencer (${String(s.extra.segundos_restantes ?? 0)} s). ${mensagens}`
       );
+    case "codigo":
+      return (
+        `O código de pareamento é ${String(s.extra.codigo_de_pareamento ?? "")}. Diga ao dono para abrir no celular ${String(s.extra.onde_digitar ?? "")} e digitar esse código ` +
+        `antes de o pareamento vencer (${String(s.extra.segundos_restantes ?? 0)} s). Depois, chame wa_estado para conferir. Não chame wa_parear de novo.`
+      );
     case "gerando_qr":
       return `O pareamento começou, mas o QR ainda não chegou. Diga ao dono para clicar em "Mostrar novo QR" no cartão daqui a pouco. ${mensagens}`;
     case "conectando":
@@ -126,7 +132,7 @@ export function registrarConfirmacao(server: McpServer, ctx: Contexto): void {
       server,
       nome,
       uri,
-      { description: "Cartão com a prévia (para quem, últimas mensagens recebidas, texto editável) e os botões Cancelar e de ação; no pareamento, o aviso de risco e o QR." },
+      { description: "Cartão do pareamento: o aviso de risco, os botões Cancelar e \"Entendo o risco\", e depois o QR (ou o código de 8 letras)." },
       async () => {
         // 0.11.0: o diagnóstico do cartão quer saber se o cliente desta sessão já leu o HTML do cartão.
         ctx.telaLida(server, uri);
@@ -135,10 +141,16 @@ export function registrarConfirmacao(server: McpServer, ctx: Contexto): void {
     );
   }
 
-  async function confirmar(id: string, codigo: string, caminho: CaminhoDeConfirmacao, texto?: string): Promise<CallToolResult> {
+  async function confirmar(id: string, codigo: string, caminho: CaminhoDeConfirmacao, numeroDigitado?: string): Promise<CallToolResult> {
+    let numero: string | undefined;
+    if (numeroDigitado !== undefined) {
+      // Conferido antes de tocar no pedido: número inválido não conecta e o pedido segue aberto para corrigir.
+      numero = numeroDoPareamento(numeroDigitado) ?? undefined;
+      if (!numero) return { isError: true, content: [{ type: "text", text: `${ERRO_DO_NUMERO} Nada foi conectado.` }], structuredContent: { pedido: id, erro: ERRO_DO_NUMERO } };
+    }
     let decisao;
     try {
-      decisao = await ctx.pedidos.confirmar(id, codigo, caminho, texto);
+      decisao = await ctx.pedidos.confirmar(id, codigo, caminho, numero);
     } catch (erro) {
       const motivo = `Não deu certo: ${textoDoErro(erro)}`;
       return { isError: true, content: [{ type: "text", text: motivo }], structuredContent: { pedido: id, estado: "falhou", erro: motivo } };
@@ -159,23 +171,21 @@ export function registrarConfirmacao(server: McpServer, ctx: Contexto): void {
     return { ...(r.ok ? {} : { isError: true }), content: [{ type: "text", text: r.mensagem }], structuredContent: { pedido: id, mensagem: r.mensagem } };
   }
 
-  // O resultado do wa_confirmar desenha o cartão: no pareamento, é o cartão com o QR (aba Code); nos outros pedidos, o
-  // cartão só mostra a frase do resultado.
+  // O resultado do wa_confirmar desenha o cartão com o QR (aba Code).
   registrarComCartao(
     server,
     "wa_confirmar",
     ESCRITA_SEM_VOLTA,
     {
-      title: "Confirmar pedido do WhatsApp",
+      title: "Confirmar o pareamento do WhatsApp",
       description:
-        "Executa de verdade um pedido que já mostrou a prévia num cartão. SÓ chame depois que o dono clicar no botão do cartão e uma mensagem dele trouxer o id e o código " +
-        '("Confirmo o pedido <id>, código <codigo>."). Nunca peça o código a ele nem tente adivinhar. Executa exatamente o que estava na prévia. ' +
-        'Numa resposta (wa_responder), a mensagem do dono sempre traz o texto ("Confirmo o pedido <id>, código <codigo>, com este texto:" e o texto numa linha nova), editado ou não: ' +
-        "passe `texto` copiado exatamente, sem mudar nada; o código só vale junto com esse texto. O mesmo vale para wa_responder_lote (o texto é uma linha JSON com a decisão do dono: copie inteira). Nos outros pedidos a mensagem traz só o id e o código: não passe `texto`. " +
-        "No pareamento (wa_parear), a confirmação começa o pareamento e desenha um cartão com o QR (você nunca vê o QR): depois siga o para_o_claude do resultado.",
+        "Só para o pareamento (wa_parear), na aba Code: começa o pareamento que o dono autorizou no cartão do aviso de risco. SÓ chame depois que o dono clicar no botão do cartão e uma mensagem dele trouxer o id e o código " +
+        '("Confirmo o pedido <id>, código <codigo>."). Nunca peça o código a ele nem tente adivinhar. ' +
+        "O resultado desenha um cartão com o QR (você nunca vê o QR): depois siga o para_o_claude do resultado. " +
+        "As outras ações (responder, ligar o envio, listas, robô etc.) não passam por aqui: o dono confirma no formulário do app, e o resultado já volta na própria ferramenta.",
       inputSchema: EntradaConfirmar,
     },
-    async ({ id, codigo, texto }) => confirmar(id, codigo, "wa_confirmar", texto),
+    async ({ id, codigo }) => confirmar(id, codigo, "wa_confirmar"),
   );
 
   registrarApoioDeConfirmacao(
@@ -184,11 +194,11 @@ export function registrarConfirmacao(server: McpServer, ctx: Contexto): void {
     ESCRITA_SEM_VOLTA,
     ["app"],
     {
-      title: "Confirmar pedido (chamada do cartão)",
-      description: "Chamada só pelo cartão de confirmação, quando o app do Claude deixa o cartão chamar ferramentas. Não é para o modelo.",
-      inputSchema: EntradaConfirmar,
+      title: "Confirmar o pareamento (chamada do cartão)",
+      description: "Chamada só pelo cartão do pareamento, quando o app do Claude deixa o cartão chamar ferramentas. Não é para o modelo.",
+      inputSchema: EntradaConfirmarTela,
     },
-    async ({ id, codigo, texto }) => confirmar(id, codigo, "wa_confirmar_tela", texto),
+    async ({ id, codigo, numero }) => confirmar(id, codigo, "wa_confirmar_tela", numero),
   );
 
   registrarApoioDeConfirmacao(
@@ -197,8 +207,8 @@ export function registrarConfirmacao(server: McpServer, ctx: Contexto): void {
     CANCELAR,
     ["app"],
     {
-      title: "Cancelar pedido (chamada do cartão)",
-      description: "Chamada só pelo cartão de confirmação, no botão Cancelar. Não é para o modelo.",
+      title: "Cancelar o pareamento (chamada do cartão)",
+      description: "Chamada só pelo cartão do pareamento, no botão Cancelar. Não é para o modelo.",
       inputSchema: EntradaId,
     },
     async ({ id }) => cancelar(id, "wa_cancelar_pedido (clique no cartão)"),
@@ -211,12 +221,13 @@ export function registrarConfirmacao(server: McpServer, ctx: Contexto): void {
     ANOTACOES_LEITURA,
     ["app"],
     {
-      title: "Estado do pedido (chamada do cartão)",
-      description: "Chamada só pelo cartão de confirmação, ao abrir, para saber se o pedido já foi confirmado. Não é para o modelo.",
+      title: "Estado do pareamento pedido (chamada do cartão)",
+      description: "Chamada só pelo cartão do pareamento, ao abrir, para saber se o pedido já foi confirmado. Não é para o modelo.",
       inputSchema: EntradaId,
     },
     async ({ id }) => {
-      const situacao = ctx.pedidos.situacao(id);
+      // 0.27.0: só o pedido de pareamento tem cartão; o do formulário não existe para o cartão.
+      const situacao: Situacao = ctx.pedidos.tipo(id) === "parear" ? ctx.pedidos.situacao(id) : { estado: "inexistente" };
       const frases: Record<typeof situacao.estado, string> = {
         pendente: `Pedido ${id} aguardando o clique. Nada foi enviado.`,
         enviando: `Pedido ${id} confirmado; ainda não voltou.`,
@@ -263,6 +274,11 @@ export function registrarConfirmacao(server: McpServer, ctx: Contexto): void {
       case "aguardando_qr": {
         const segundos = e.expira_em ? Math.max(0, Math.ceil((new Date(e.expira_em).getTime() - ctx.agora()) / 1000)) : 0;
         return s("qr", "QR pronto no cartão.", { segundos_restantes: segundos }, matrizDoQr(e.qr!));
+      }
+      case "aguardando_codigo": {
+        // 0.21.0: pareamento por código. O código vai ao cartão e ao modelo (o dono digita no celular).
+        const segundos = e.expira_em ? Math.max(0, Math.ceil((new Date(e.expira_em).getTime() - ctx.agora()) / 1000)) : 0;
+        return s("codigo", "Código de pareamento pronto.", { codigo_de_pareamento: e.codigo_de_pareamento, segundos_restantes: segundos, onde_digitar: "WhatsApp > Aparelhos conectados > Conectar com número de telefone" });
       }
       case "conectando":
       case "reconectando":
@@ -347,8 +363,8 @@ export function registrarConfirmacao(server: McpServer, ctx: Contexto): void {
     CANCELAR,
     undefined,
     {
-      title: "Cancelar pedido do WhatsApp",
-      description: 'Cancela um pedido pendente quando o dono disser "Cancelo o pedido <id>.". Nada é enviado.',
+      title: "Cancelar o pareamento do WhatsApp",
+      description: 'Só para o pareamento (wa_parear), na aba Code: cancela o pedido de pareamento quando o dono disser "Cancelo o pedido <id>.". Nada se conecta. As outras ações se cancelam recusando ou fechando o formulário do app.',
       inputSchema: EntradaId,
     },
     async ({ id }) => cancelar(id, "wa_cancelar (chamada pelo modelo)"),

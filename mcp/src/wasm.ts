@@ -1,8 +1,9 @@
-// Conferência inofensiva do WASM da Baileys (pacote `whatsapp-rust-bridge`), sem rede.
-// A Baileys 7 reexporta `md5` e `hkdf` direto da ponte em Rust/WASM (lib/Utils/crypto.js:4). A ponte traz o WASM
-// embutido no próprio JavaScript (base64, com e sem SIMD) e o instancia ao ser importada (dist/index.js:1948-1971),
-// então o esbuild o leva para o build sem arquivo .wasm separado. Aqui o resultado da ponte é comparado com o do
-// node:crypto: se o WASM não tivesse carregado, a importação ou a chamada falharia.
+// Conferência inofensiva do WASM da Baileys, sem rede.
+// Até a 0.30.0 (Baileys 7.0.2) o WASM vinha da ponte `whatsapp-rust-bridge`, embutido no próprio JavaScript (base64).
+// Desde a 0.30.1 (Baileys 7.2.0) vem do `baileys-core`, que lê o .wasm do disco ao ser importado, por
+// `new URL("./wasm/<variante>.wasm", import.meta.url)`: no pacote, server/wasm/ (scripts/copiar-wasm.mjs). A Baileys
+// reexporta `md5` e `hkdf` dele (lib/Utils/crypto.js:4). Aqui o resultado é comparado com o do node:crypto: se o WASM
+// não tivesse carregado, a importação ou a chamada falharia.
 
 import { createHash, hkdfSync } from "node:crypto";
 import { hkdf, md5 } from "@whiskeysockets/baileys";

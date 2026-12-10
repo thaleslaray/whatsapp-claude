@@ -1,5 +1,5 @@
 // 0.12.0: o modo de aprendizado, a parte que MEDE. O servidor aprende o jeito do dono escrever sem ele ter de descrever:
-// pelas mensagens que ele mesmo mandou (`de_mim`) e pelo que ele muda no cartão antes de enviar. Quem redige é o modelo;
+// pelas mensagens que ele mesmo mandou (`de_mim`) e pelo que ele muda no formulário antes de enviar. Quem redige é o modelo;
 // aqui só se conta. Nada de inferir personalidade, humor ou intenção: tamanho, rajada, caixa, pontuação, emoji, risada,
 // aberturas e fechos, palavras fora da lista comum e áudio, cada um por contagem conferível à mão.
 //
@@ -9,7 +9,7 @@
 // - Fica FORA da medida: mensagem de outra pessoa, mídia sem legenda, mensagem só de link e a que o servidor enviou a
 //   partir de rascunho da IA sem edição (ou com edição mínima), senão a IA aprende com ela mesma. A editada entra: o
 //   texto final é do dono.
-// - Medir a edição do cartão (rascunho contra enviado) também mora aqui: distância por palavras e um resumo estrutural.
+// - Medir a edição do rascunho (rascunho contra enviado) também mora aqui: distância por palavras e um resumo estrutural.
 
 import type { Banco, MensagemGuardada } from "./banco.ts";
 import { paresDe, type Par } from "./pares.ts";
@@ -668,7 +668,7 @@ export function termosParaParecidas(texto: string): string[] {
   return [...vistos];
 }
 
-// ---------- a edição do cartão (rascunho da IA contra o texto enviado) ----------
+// ---------- a edição do rascunho (rascunho da IA contra o texto enviado) ----------
 
 /** Distância de edição por palavras (Levenshtein), dividida pelo tamanho da maior: 0 igual, 1 tudo diferente. */
 export function distanciaPorPalavras(a: string, b: string): number {
@@ -820,7 +820,7 @@ export interface Regra {
 
 export type FerramentaDoRascunho = "wa_responder" | "wa_iniciar_conversa" | "wa_enviar_arquivo";
 
-/** Uma edição não mínima de um cartão: o rascunho da IA e o texto que o dono enviou. */
+/** Uma edição não mínima de um rascunho: o rascunho da IA e o texto que o dono enviou. */
 export interface EdicaoGuardada {
   id: string;
   conversa: string;

@@ -1,4 +1,4 @@
-// 0.14.0: wa_conferir_rascunho. Antes de abrir o cartão de resposta, o modelo confere o rascunho contra o jeito medido
+// 0.14.0: wa_conferir_rascunho. Antes de pedir o sim de uma resposta (o formulário), o modelo confere o rascunho contra o jeito medido
 // do dono (conferencia.ts, só contas) e contra as regras ativas que dá para conferir por código ("não usar 'X'").
 // O perfil que vale: o das RESPOSTAS da conversa (20+ mensagens), senão o das respostas do tipo dela, senão o das
 // respostas do mesmo lado (grupos ou individuais), senão o do lado inteiro.
@@ -15,7 +15,7 @@ import { FRASE_DO_DESLIGADO, regraPublica, regrasQueValem } from "./jeito.ts";
 import { LIMITE_DO_TEXTO } from "./escrita.ts";
 
 const PARA_O_CLAUDE =
-  "Ajuste o rascunho ANTES de abrir o cartão. Desvio é aviso, não proibição: se o conteúdo pede uma resposta longa (ou formal), ela pode ser, e diga isso ao dono no cartão. " +
+  "Ajuste o rascunho ANTES de pedir o sim do dono no formulário. Desvio é aviso, não proibição: se o conteúdo pede uma resposta longa (ou formal), ela pode ser, e diga isso ao dono. " +
   "Não invente tique que os números não mostram (não enfie emoji, gíria ou risada só para parecer o dono). As regras violadas valem acima dos números; as `regras_a_conferir` não dá para conferir por código: confira você.";
 
 export function registrarConferirRascunho(server: McpServer, ctx: Contexto): void {
@@ -25,7 +25,7 @@ export function registrarConferirRascunho(server: McpServer, ctx: Contexto): voi
     {
       title: "Conferir um rascunho contra o jeito do dono",
       description:
-        "Antes de abrir o cartão de uma resposta: confere o rascunho (`texto`, ou `mensagens` quando a resposta vai em várias) contra o jeito MEDIDO do dono naquela conversa (o perfil das respostas dela com 20+ mensagens, senão o do tipo, senão o de grupos ou de individuais), só com contas. " +
+        "Antes de pedir o sim de uma resposta (o formulário do app): confere o rascunho (`texto`, ou `mensagens` quando a resposta vai em várias) contra o jeito MEDIDO do dono naquela conversa (o perfil das respostas dela com 20+ mensagens, senão o do tipo, senão o de grupos ou de individuais), só com contas. " +
         "Devolve `desvios` (palavras acima do p90 dele, caixa da primeira letra, ponto final, emoji, \"!\", saudação ou fecho que ele não usa, uma mensagem só quando ele quebra as longas, formalidade que ele nunca escreveu), cada um com o valor do rascunho, o normal do dono e uma frase; " +
         "`regras_violadas` (regras ativas do tipo \"não usar 'X'\" que o texto viola), `regras_a_conferir` (as outras regras ativas que valem) e `resumo`. Não guarda o rascunho. " +
         'Exemplos: "confere se isso está no meu jeito antes de mandar".',

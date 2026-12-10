@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import type { Banco } from "../src/banco.ts";
-import { ANA, assentar, chamar, chamarCru, clicar, conectar, conectarCliente, ligarEnvio, montar, pedidoDa, pn, textoDe, type Montagem } from "./ajuda.ts";
+import { ANA, assentar, chamar, chamarCru, clicar, conectar, conectarCliente, fechar, formularioDe, ligarEnvio, montar, pedidoDa, pn, recusar, textoDe, type Montagem } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 
 type Cliente = Awaited<ReturnType<typeof conectarCliente>>["cliente"];
@@ -39,11 +39,11 @@ async function cenario(): Promise<{ c: Cliente; banco: Banco }> {
 
 const ultimaMinha = (banco: Banco, jid = pn(ANA)) => banco.lerMensagens(jid).filter((x) => x.de_mim).at(-1)!;
 
-describe("0.12.0: o par guardado no cartão", () => {
-  it("wa_responder editado no cartão: par guardado, mensagem marcada `editado`, wa_ler_conversa mostra; entra na medida", async () => {
+describe("0.12.0: o par guardado (0.27.0: o que o dono edita no formulário)", () => {
+  it("wa_responder editado no formulário: par guardado, mensagem marcada `editado`, wa_ler_conversa mostra; entra na medida", async () => {
     const { c, banco } = await cenario();
     const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Olá Ana, segue o contrato em anexo 😊" });
-    assert.equal((previa._meta!.previa as Obj).texto, "Olá Ana, segue o contrato em anexo 😊", "a prévia do cartão não muda");
+    assert.equal(formularioDe(previa).requestedSchema.properties.texto!.default, "Olá Ana, segue o contrato em anexo 😊", "o campo vem com o rascunho da IA");
     const r = await clicar(c, previa, "segue o contrato");
     assert.equal(r.isError, undefined, textoDe(r));
     const id = (r.structuredContent!.resultado as Obj).mensagem_id as string;
@@ -64,7 +64,7 @@ describe("0.12.0: o par guardado no cartão", () => {
     assert.equal((jeito.perfil as Obj).mensagens_medidas, 1, "o texto final é do dono: entra");
   });
 
-  it("sem edição: só a marca `sem_edicao` e a medida (sem texto guardado); fica fora da medida; cancelado e vencido só contam", async () => {
+  it("sem edição: só a marca `sem_edicao` e a medida (sem texto guardado); fica fora da medida; recusado, fechado e vencido só contam", async () => {
     const { c, banco } = await cenario();
     const r = await clicar(c, await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Chego às 8, combinado" }));
     assert.equal(r.isError, undefined, textoDe(r));
@@ -77,19 +77,19 @@ describe("0.12.0: o par guardado no cartão", () => {
     await clicar(c, await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Até amanhã." }), "Até amanhã");
     assert.equal(ultimaMinha(banco).rascunho_da_ia, "edicao_minima");
     assert.equal(banco.edicoes().length, 0);
-    // Cancelado: só a contagem.
-    const cancelar = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "TEXTO CANCELADO QUE NÃO PODE FICAR" });
-    await chamarCru(c, "wa_cancelar_pedido", { id: pedidoDa(cancelar).id });
-    // Vencido: 10 minutos depois, o clique encontra o pedido vencido.
+    // Recusado e fechado no formulário: só a contagem (contam como cancelados).
+    await recusar(await chamarCru(c, "wa_responder", { conversa: ANA, texto: "TEXTO RECUSADO QUE NÃO PODE FICAR" }));
+    await fechar(await chamarCru(c, "wa_responder", { conversa: ANA, texto: "TEXTO FECHADO QUE NÃO PODE FICAR" }));
+    // Vencido: 10 minutos depois, o aceite encontra o pedido vencido.
     const vencer = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "TEXTO VENCIDO QUE NÃO PODE FICAR" });
     agora += 11 * 60_000;
     assert.equal((await clicar(c, vencer)).isError, true);
     const depois = banco.enviosDeRascunho();
-    assert.deepEqual(depois.desistencias, { cancelados: 1, expirados: 1 });
+    assert.deepEqual(depois.desistencias, { cancelados: 2, expirados: 1 });
     assert.equal(depois.envios.length, 2);
     assert.ok(!JSON.stringify([banco.edicoes(), banco.regras(), depois]).includes("NÃO PODE FICAR"));
     const est = (await chamar(c, "wa_edicoes_dos_rascunhos")).estatisticas as Obj;
-    assert.deepEqual(est, { rascunhos_enviados: 2, aceitos_sem_edicao: 1, com_edicao_minima: 1, editados: 0, cancelados: 1, vencidos: 1, edicao_mediana_ultimos_20: 0.25, edicao_mediana_20_anteriores: null }, "distâncias 0 e 0,5 (1 de 2 palavras)");
+    assert.deepEqual(est, { rascunhos_enviados: 2, aceitos_sem_edicao: 1, com_edicao_minima: 1, editados: 0, cancelados: 2, vencidos: 1, edicao_mediana_ultimos_20: 0.25, edicao_mediana_20_anteriores: null }, "distâncias 0 e 0,5 (1 de 2 palavras)");
   });
 
   it("wa_iniciar_conversa e a legenda do wa_enviar_arquivo também ensinam; legenda escrita só pelo dono não é rascunho", async () => {
@@ -112,7 +112,7 @@ describe("0.12.0: o par guardado no cartão", () => {
     const e = banco.edicoes().at(-1)!;
     assert.equal(e.ferramenta, "wa_enviar_arquivo");
     assert.equal(e.enviado, "segue pra assinar");
-    // A IA não propôs legenda; o dono escreveu uma no cartão: é dele, sem marca e sem par.
+    // A IA não propôs legenda; o dono escreveu uma no formulário: é dele, sem marca e sem par.
     const antes = banco.enviosDeRascunho().envios.length;
     const semLegenda = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo });
     assert.equal((await clicar(c, semLegenda, "a legenda é minha")).isError, undefined);

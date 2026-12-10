@@ -264,7 +264,7 @@ export function lerWebp(b: Buffer): { largura: number; altura: number; animada: 
 }
 
 /**
- * 0.18.0: confere o arquivo inteiro de uma figurinha antes do cartão: WebP de verdade, exatamente 512x512, parada até
+ * 0.18.0: confere o arquivo inteiro de uma figurinha antes do formulário: WebP de verdade, exatamente 512x512, parada até
  * 100 KB, animada até 500 KB. Cada recusa diz o que está errado e o valor encontrado, terminando em "Nada foi preparado.".
  */
 export function validarFigurinha(conteudo: Buffer): { animada: boolean; largura: number; altura: number } {
@@ -379,7 +379,7 @@ export function pastasPermitidasParaEnviar(plataforma: NodeJS.Platform, casa: st
  *    ex.: /var -> /private/var ou a Documentos guardada no iCloud), recusa. O caminho é normalizado antes (`..` some);
  * 3. dentro delas: pasta oculta (nome começando com ponto) em qualquer nível abaixo da pasta permitida, pasta de segredo,
  *    `hosts.yml` dentro de uma pasta `gh` e nome de arquivo de segredo recusam.
- * As frases nunca repetem o caminho. O cartão continua sendo a barreira principal; isto é a de antes dele.
+ * As frases nunca repetem o caminho. O sim do dono no formulário continua sendo a barreira principal; isto é a de antes dele.
  */
 export function caminhoProibido(
   real: string,

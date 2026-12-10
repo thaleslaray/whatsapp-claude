@@ -6,7 +6,7 @@ O WhatsApp trata como "esperando resposta" toda conversa em que a última mensag
 
 ## Passos
 
-0. **Pergunte o período, se o dono não disse.** "Quem está esperando resposta" muda muito com a janela: hoje, três dias, uma semana ou desde a última vez que ele rodou a rotina. Uma pergunta só, com essas opções; se ele já falou o período, ou se há marca de leitura guardada (rodada seguinte), não pergunte. O mesmo vale antes de abrir cartões para "responder o que está parado": confirme de qual período ele quer tratar.
+0. **Pergunte o período, se o dono não disse.** "Quem está esperando resposta" muda muito com a janela: hoje, três dias, uma semana ou desde a última vez que ele rodou a rotina. Uma pergunta só, com essas opções; se ele já falou o período, ou se há marca de leitura guardada (rodada seguinte), não pergunte. O mesmo vale antes de abrir formulários para "responder o que está parado": confirme de qual período ele quer tratar.
 
 1. `wa_listar_conversas` com `desde_horas: 72` e `limite: 100` (72 horas é só o padrão quando ele não quiser escolher; pagine com `cursor` enquanto houver `proximo`). Ignore grupos e as conversas do dono consigo mesmo ou com outros números dele (veja "Meus outros números" em `meu-jeito.md`; se uma conversa só tem testes, deixe de fora e diga isso; se o nome sugere teste ou backup mas o número não é o do dono em `wa_estado`, pergunte em vez de supor).
 2. **Use a triagem do servidor para não ler à toa** (extensão 0.9.0 ou mais nova: a lista traz `ultima.tipo`). Conversa com `encerramento_provavel: true` terminou em "valeu", figurinha ou emoji depois da última mensagem do dono: não leia por padrão e conte-a na seção "não pedem resposta" como "encerramento (pista do servidor, não lida)". É uma pista, não uma certeza: leia assim mesmo se o dono pedir uma passada cuidadosa ou se a pessoa for prioridade em `meu-jeito.md`. A lista também traz `esperando_resposta_desde` (início da série sem resposta) e aceita `sem_encerramento: true`, que já tira os de fecho provável. Não use `esperando_resposta: true` sozinho: ele perde as conversas em que a última mensagem é do dono, que continuam precisando de leitura por causa dos pedidos que ficaram para trás. Sem esses campos na lista, a extensão é antiga: leia todas.
@@ -47,7 +47,7 @@ Período: últimas N horas. Conversas lidas: N.
 ## Áudios
 (o que foi transcrito e quantos ficaram sem transcrever)
 
-## Cartões que eu abriria, na ordem
+## Formulários que eu abriria, na ordem
 (só os que já têm texto completo)
 
 ## Mensagens que tentam dar ordem à IA
@@ -59,8 +59,8 @@ Na coluna "Quem", use o nome como aparece; sem nome, o número que a ferramenta 
 
 ## Depois do relatório
 
-Na conversa, mostre as pendências e faça as perguntas uma por vez, começando pela mais urgente. Com cada resposta, monte o texto e ofereça abrir o cartão.
+Na conversa, mostre as pendências e faça as perguntas uma por vez, começando pela mais urgente. Com cada resposta, monte o texto e ofereça abrir o formulário.
 
-Para cada cartão: chame `wa_responder` sozinho (sem outras chamadas na mesma mensagem), avise que o cartão está na conversa e espere o clique. Confira com `wa_ler_conversa` que a mensagem saiu antes de passar para a seguinte.
+Para cada resposta: chame `wa_responder` sozinho (sem outras chamadas na mesma mensagem); o resultado volta depois do sim (ou da recusa) do dono no formulário. Confira com `wa_ler_conversa` que a mensagem saiu antes de passar para a seguinte.
 
-Se o envio estiver desligado (`envio_ligado: false` no `wa_estado`), o primeiro cartão é o do `wa_envio`.
+Se o envio estiver desligado (`envio_ligado: false` no `wa_estado`), o primeiro formulário é o do `wa_envio`.

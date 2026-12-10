@@ -31,11 +31,33 @@ import { registrar } from "./segredos.ts";
 export const LIMITES_DO_CANAL = { mensagemBytes: 2 * 1024 * 1024, apertoMs: 5_000, pedidoMs: 90_000, conexoes: 8 };
 export type LimitesDoCanal = typeof LIMITES_DO_CANAL;
 
-/** O que o leitor manda: a ferramenta, os argumentos (já validados do lado dele; o dono valida de novo) e se o cliente MCP dele mostra cartões. */
+/** 0.27.0: a volta de um formulário (`requestState` e `inputResponses`), como o cliente MCP a devolveu. */
+export interface RetornoDoFormulario {
+  estado?: string;
+  respostas?: Record<string, unknown>;
+}
+
+/** O que o leitor manda: a ferramenta, os argumentos (já validados do lado dele; o dono valida de novo) e se o cliente MCP dele mostra cartões (o do pareamento). */
 export interface PedidoDoCanal {
   ferramenta: string;
   argumentos: unknown;
   temTela: boolean;
+  /** 0.27.0: o cliente MCP do leitor declarou formulário. */
+  temFormulario?: boolean;
+  /** 0.27.0: a volta do formulário que o cliente do leitor devolveu (o pedido vive no dono). */
+  formulario?: RetornoDoFormulario;
+  /** Revisão P1: o token do turno do robô de onde a chamada vem (só a cópia leitora de um turno o leva). */
+  token?: string;
+  /** 0.27.0, ticket 05: o cliente MCP do leitor declarou a extensão de tarefas neste pedido (a tarefa vive no dono). */
+  pedeTarefa?: boolean;
+  /** 0.27.0, ticket 05: em vez de uma ferramenta, a consulta (ou o cancelamento) de uma tarefa que vive no dono. */
+  tarefa?: ConsultaPeloCanal;
+}
+
+/** 0.27.0, ticket 05: o `tasks/get` ou o `tasks/cancel` que o app da cópia leitora mandou. */
+export interface ConsultaPeloCanal {
+  metodo: "tasks/get" | "tasks/cancel";
+  taskId: string;
 }
 export type ExecutarPedido = (pedido: PedidoDoCanal) => Promise<CallToolResult>;
 
@@ -221,6 +243,25 @@ const enviar = (sock: net.Socket, mensagem: unknown): void => {
   if (!sock.destroyed) sock.write(`${JSON.stringify(mensagem)}\n`);
 };
 
+/** 0.27.0: só o formato esperado passa (o resto do pedido já é dado de outro processo, mesmo autenticado). */
+function retornoDoFormulario(bruto: unknown): RetornoDoFormulario | undefined {
+  if (bruto === null || typeof bruto !== "object" || Array.isArray(bruto)) return undefined;
+  const { estado, respostas } = bruto as { estado?: unknown; respostas?: unknown };
+  const r: RetornoDoFormulario = {
+    ...(typeof estado === "string" ? { estado: estado.slice(0, 512) } : {}),
+    ...(respostas !== null && typeof respostas === "object" && !Array.isArray(respostas) ? { respostas: respostas as Record<string, unknown> } : {}),
+  };
+  return r.estado !== undefined || r.respostas !== undefined ? r : undefined;
+}
+
+/** 0.27.0, ticket 05: só o formato esperado da consulta de tarefa passa. */
+function consultaPeloCanal(bruto: unknown): ConsultaPeloCanal | undefined {
+  if (bruto === null || typeof bruto !== "object" || Array.isArray(bruto)) return undefined;
+  const { metodo, taskId } = bruto as { metodo?: unknown; taskId?: unknown };
+  if ((metodo !== "tasks/get" && metodo !== "tasks/cancel") || typeof taskId !== "string" || taskId.length === 0 || taskId.length > 100) return undefined;
+  return { metodo, taskId };
+}
+
 export interface OpcoesDoServidor {
   endereco: string;
   chave: Buffer;
@@ -283,7 +324,20 @@ export class ServidorDoCanal {
       }
       let saida: unknown;
       try {
-        saida = { resultado: await this.#executar({ ferramenta: pedido.ferramenta, argumentos: pedido.argumentos ?? {}, temTela: pedido.temTela === true }) };
+        const formulario = retornoDoFormulario(pedido.formulario);
+        saida = {
+          resultado: await this.#executar({
+            ferramenta: pedido.ferramenta,
+            argumentos: pedido.argumentos ?? {},
+            temTela: pedido.temTela === true,
+            ...(pedido.temFormulario === true ? { temFormulario: true } : {}),
+            ...(formulario ? { formulario } : {}),
+            ...(typeof pedido.token === "string" && pedido.token.length <= 64 ? { token: pedido.token } : {}),
+            // 0.27.0, ticket 05: o pedido de tarefa e a consulta de uma tarefa.
+            ...(pedido.pedeTarefa === true ? { pedeTarefa: true } : {}),
+            ...(consultaPeloCanal(pedido.tarefa) ? { tarefa: consultaPeloCanal(pedido.tarefa)! } : {}),
+          }),
+        };
       } catch {
         saida = { erro: "O dono não conseguiu executar o pedido." };
       }
@@ -331,7 +385,9 @@ export async function chamarPeloCanal(opcoes: OpcoesDoCliente): Promise<CallTool
     fase = "pedido";
     const fim = await proxima(limites.pedidoMs);
     const resultado = fim.resultado as CallToolResult | undefined;
-    if (!resultado || typeof resultado !== "object" || !Array.isArray(resultado.content)) {
+    // 0.27.0: o `input_required` de um formulário não tem `content`: volta como veio, para o SDK do leitor tratar.
+    const formulario = resultado !== null && typeof resultado === "object" && (resultado as { resultType?: unknown }).resultType === "input_required";
+    if (!resultado || typeof resultado !== "object" || (!formulario && !Array.isArray(resultado.content))) {
       throw new ErroDoCanal("o dono não devolveu um resultado", typeof fim.erro === "string" ? "dono_falhou_ao_executar" : "resposta_invalida");
     }
     return resultado;

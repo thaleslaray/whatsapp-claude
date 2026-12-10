@@ -3,9 +3,9 @@
   "name": "whatsapp-pessoal",
   "display_name": "WhatsApp pessoal",
   "icon": "icon.png",
-  "version": "0.19.0",
-  "description": "O Claude lê o seu WhatsApp pessoal, mostra quem está esperando resposta e deixa a resposta pronta. Nada sai sem o seu clique. Cliente não oficial.",
-  "long_description": "**O Claude lê o seu WhatsApp e deixa as respostas prontas. Você só clica em enviar.**\nPeça do jeito que você fala: \"quem está esperando resposta minha?\", \"o que rolou no grupo dos alunos hoje?\", \"responde a Ana que eu chego às 8\".\n\n**O que ele faz**\n• Lê as suas conversas e só os grupos que você escolher.\n• Acha qualquer assunto, inclusive dentro de áudio. A transcrição roda neste computador (o modelo, de 190 MB, é baixado uma vez, depois do seu clique).\n• Abre fotos, áudios, vídeos e documentos quando você pede. Eles ficam em Downloads/WhatsApp Claude, sem cifra.\n• Responde nas conversas e nos grupos escolhidos, envia arquivo e figurinha, começa conversa com um número novo, edita (até 15 min) e apaga para todos (até 48 h) as suas mensagens.\n• Pede ao celular mensagens mais antigas quando você quiser.\n\n**Você no controle**\n• Nada é enviado sem o seu clique. Cada mensagem aparece num cartão, e você pode mudar o texto antes de mandar. A única exceção é reagir com emoji, que sai direto, com teto por dia.\n• O envio começa desligado e tem limite diário.\n• A lista \"nunca ler\" tira uma conversa do alcance do Claude.\n• Nunca marca mensagem como lida, nunca aparece online e não manda prévia de link.\n• Tudo fica guardado cifrado neste computador, com a chave no cofre do sistema. O que o Claude lê entra na conversa com ele.\n• A conexão só fica ligada com o Claude Desktop aberto.\n\n**O risco, antes de instalar**\nProjeto pessoal, sem relação com o WhatsApp ou a Meta. Ele conecta como aparelho vinculado, do jeito que o WhatsApp Web faz, por uma biblioteca não oficial (Baileys). Isso viola os termos do WhatsApp e pode levar a restrição ou banimento do número. O que mais leva a banimento é começar conversa com quem não tem o seu número.\n\n**Para começar**\nDepois de instalar, peça ao Claude \"parear o WhatsApp\" e leia com o celular o QR que aparece na conversa.\n\nFunciona no Mac e no Windows.",
+  "version": "0.30.1",
+  "description": "O Claude lê o seu WhatsApp pessoal, deixa a resposta pronta e, onde você liberar, atende clientes e grupos. Nada sai para outra pessoa sem o seu sim ou liberação. Cliente não oficial.",
+  "long_description": "**O Claude lê o seu WhatsApp e deixa as respostas prontas. Você só aceita no formulário.**\nPeça do jeito que você fala: \"quem está esperando resposta minha?\", \"o que rolou no grupo dos alunos hoje?\", \"responde a Ana que eu chego às 8\".\n\n**O que ele faz**\n• Lê as suas conversas e só os grupos que você escolher.\n• Acha qualquer assunto, inclusive dentro de áudio. A transcrição roda neste computador (o modelo, de 190 MB, é baixado uma vez, depois do seu sim).\n• Abre fotos, áudios, vídeos e documentos quando você pede. Eles ficam em Downloads/WhatsApp Claude, sem cifra.\n• Responde nas conversas e nos grupos escolhidos, envia arquivo, figurinha e enquete, começa conversa com um número novo, edita (até 15 min) e apaga para todos (até 48 h) as suas mensagens.\n• Pede ao celular mensagens mais antigas quando você quiser.\n• Na aba Code, o que demora (transcrever, buscar mensagens antigas, atualizar os contatos) é pedido uma vez: a conversa fica livre e o resultado chega quando fica pronto.\n• Mostra reações, mensagens editadas ou apagadas, se a sua mensagem foi lida, ligações perdidas e quem entrou ou saiu dos grupos escolhidos.\n• Em \"quem está esperando resposta?\", atendimento automático, confirmação e propaganda ficam numa lista à parte (0.30.0), e o Claude diz quantas deixou de fora. Na dúvida, e para contato da sua agenda, a conversa fica na lista.\n\n**O robô (0.30.0)**\n• Ligado (com o seu sim no formulário), responde quando você escreve na conversa com você mesmo, pelo Claude Code deste computador (precisa estar instalado) e pela sua assinatura. Aparece 👀 enquanto pensa e ✅ ou ❌ no fim. \"pare\" interrompe tudo.\n• ACESSO TOTAL: na conversa com você mesmo e nas agendas, o robô tem acesso total ao computador, como o Claude Code que você usa nele: terminal, arquivos, web, as suas skills, as suas regras pessoais e os seus conectores, SEM pedir permissão (a exceção é o porteiro, logo abaixo). O formulário de ligar diz isso com todas as letras; quem tinha o robô ligado antes da 0.24.0 o encontra desligado e liga de novo. Ele trabalha na \"pasta do robô\" (campo da extensão; vazio, a sua pasta de usuário), com as regras do projeto dela.\n• Conversa contínua: ele lembra do que já fez e falou até você mandar \"nova conversa\" (ou passar 12 h sem mensagem sua). Sem limite de tempo; em pedido longo, \"Ainda trabalhando: ...\" a cada 5 min na primeira meia hora e depois a cada 30. O que você escrever enquanto ele trabalha espera na fila. Pergunta de skill chega como texto com opções numeradas. O Claude Code guarda essa conversa em ~/.claude/projects, sem cifra; o desconectar apaga a da sessão atual.\n• O robô não lê o seu WhatsApp: para saber algo (\"o que a Ana pediu?\"), pergunta a um leitor separado, só de leitura. Para mandar mensagem a outra pessoa, ele propõe um rascunho para você, que só vai com o seu \"1\".\n• Porteiro (0.25.0): depois de ler algo escrito por outra pessoa (o leitor do WhatsApp, uma página da web, um e-mail ou outro conector), o robô não envia, publica nem apaga nada, não roda comando que não seja de leitura, não mexe nas regras e decisões da pasta do robô, não escreve fora dela e não abre link com dados sem o seu \"1\" ou \"sim\"; nas agendas, o que ele ia fazer vira um recado para você.\n• Agendas: \"todo dia às 8h, me faça o brief\" ou \"me lembra amanhã às 9h\". Criar pede o seu sim. Duas já vêm prontas e desligadas. Sem novidade, ele não manda nada.\n• Avisos: de 15 em 15 min avisa quando uma mensagem sua foi lida e ficou sem resposta (nas conversas que você marcar), quando um compromisso vence e quando você perde uma ligação. Tem horas de silêncio, limite por dia e pausa.\n• Atendente de cliente: você escreve uma ficha (quem é, o que vende, o que perguntar, quando passar para você, o que nunca dizer) e marca as conversas que ele atende. Em rascunho (o padrão), ele prepara a resposta e manda para você na conversa com você mesmo: \"1\" envia, \"2\" descarta, ou escreva o que mudar. Em automático (ligar pede o seu sim), responde direto quando tem certeza e, sem certeza, manda rascunho. Na primeira resposta se apresenta como assistente virtual. Cliente qualificado ou que pede uma pessoa: ele para e avisa você com um resumo. Se você escreve na conversa, ele fica quieto por 24 h. Áudio do cliente é transcrito neste computador e respondido em texto; foto, vídeo e documento viram só um aviso para você. Uma opção à parte, desligada, inclui quem não está nos seus contatos e escreveu primeiro (sempre em rascunho). Nunca puxa conversa, nunca em massa, nunca atende grupo.\n• Sala de pedidos: num grupo que você escolher e liberar, só as pessoas que você autorizar são atendidas, e só quando chamam (\"Claude,\" no começo ou a menção ao seu número). O robô ali enxerga só aquele grupo. Entrou alguém novo? A sala pausa até você confirmar.\n• Leitor de grupos: nos grupos de trabalho que você escolheu para leitura, o robô tira os pedidos e perguntas feitos a você e põe nos compromissos e no brief. Se der para responder, manda um rascunho para você; no grupo só vai o que você aprovar com o \"1\".\n• O que é para você (0.30.0): a extensão decide pela própria mensagem para quem ela é: para você (te marcaram, responderam uma mensagem sua ou começaram pelo seu nome), para outra pessoa, para o grupo todo ou sem destinatário. Só o que é para você vira compromisso seu, e cada item diz por quê; pedido a outra pessoa e pergunta ao grupo todo ficam de fora. Em cada grupo de trabalho você pode dizer o seu papel (\"no grupo X eu decido produto e aulas; edição é com o Rafael\"), que vale para as mensagens sem destinatário; sem papel, elas não viram compromisso seu. Diga \"não é comigo\" num item e ele sai da lista. Os compromissos que já estavam abertos passaram uma vez por essa regra, sem apagar nada: o que não era seu dá para trazer de volta.\n• O seu jeito em todos os rascunhos (0.26.0; 0.28.0): o que o robô propõe, o do atendente e o do leitor de grupos saem no jeito como você fala com aquela pessoa (apelido, tom, tamanho, emoji). O jeito vem da própria extensão, das mensagens que você escreveu para a pessoa, e chega a todo rascunho antes de ele ser aceito, mesmo que o robô esqueça de consultar. Na primeira vez que o robô escreve para alguém com 20 ou mais mensagens suas, a extensão pede ao celular as mensagens mais antigas dessa conversa e cria uma ficha \"como eu falo com essa pessoa\" em pessoas/, na pasta do robô, refeita uma vez por semana se houver mensagem nova sua. Você pode abrir e corrigir: o que você escrever em \"Correções do dono\" vale acima do resto, e o robô nunca mexe nessa parte. A ficha não guarda nada que a outra pessoa escreveu, nem link, telefone, valor ou endereço. Sem pasta do robô, não há fichas.\n• Grupos de insight × trabalho (0.26.0): nos grupos onde você não é admin, o robô não tira tarefa nem propõe resposta; só avisa, com um rascunho, quando chamam você direto. Nos grupos onde você é admin, segue como antes. Para trocar, diga \"o grupo X é de trabalho\" ou \"é de insight\" (passar para trabalho pede o seu sim no computador). Peça \"resumo dos grupos de insight\" e ele junta o que é novo, por assunto, e guarda o resumo no seu cérebro, em fontes/.\n• Freios: pausa sozinho se responder demais em pouco tempo, espera e \"digitando\" antes de cada resposta a outra pessoa, intervalo entre envios, limite de conversas novas por dia e limite de respostas por dia.\n\n**Você no controle**\n• Nada é enviado a outra pessoa sem o seu sim. Cada mensagem aparece no formulário do próprio Claude Desktop (aba Code), e você pode mudar o texto antes de mandar. Na aba Code, o formulário aparece pela cópia da extensão ligada também na configuração geral do Claude Code (o README traz o comando); a cópia aberta pelo Claude Desktop nem mostra as ações que pedem o sim. As exceções: reagir com emoji (sai direto, com teto por dia), o robô falando com você mesmo e o robô respondendo a outras pessoas só onde você liberou (conversas marcadas para o atendente, em rascunho ou automático, e salas de pedidos). Pedir ao robô, pela conversa com você mesmo, para mandar algo a alguém gera um rascunho para você, que só vai com o seu \"1\".\n• O envio começa desligado e tem limite diário.\n• A lista \"nunca ler\" tira uma conversa do alcance do Claude.\n• Nunca marca mensagem como lida, nunca aparece online e não manda prévia de link.\n• Tudo fica guardado cifrado neste computador, com a chave no cofre do sistema. O que o Claude lê entra na conversa com ele. As exceções são as fichas de jeito (pessoas/) e os resumos de insights (fontes/): ficam em texto na pasta do robô, e o desconectar não os apaga.\n• O robô começa desligado, e ligar pede o seu sim. Ligado, ele tem acesso total ao computador na conversa com você mesmo e nas agendas: só ligue sabendo disso. O atendente e a sala só funcionam nas conversas e grupos que você liberou, e cada turno deles só enxerga aquela conversa. Mensagem de cliente e de grupo é tratada como dado, nunca como ordem. Os turnos do atendente, da sala, do leitor de grupos e dos avisos têm prazo de 3 minutos e ficam sem ferramentas do computador; o robô tem teto de mensagens por dia.\n• A conexão (e o robô) só ficam ligados com o Claude Desktop aberto.\n• Se o WhatsApp restringir o número, o envio trava sozinho e o Claude avisa.\n\n**O risco, antes de instalar**\nProjeto pessoal, sem relação com o WhatsApp ou a Meta. Ele conecta como aparelho vinculado, do jeito que o WhatsApp Web faz, por uma biblioteca não oficial (Baileys). Isso viola os termos do WhatsApp e pode levar a restrição ou banimento do número. O que mais leva a banimento é começar conversa com quem não tem o seu número.\n\n**Para começar**\nDepois de instalar, peça ao Claude \"parear o WhatsApp\" e leia com o celular o QR que aparece na conversa (ou peça para parear por código). Na aba Code, com a extensão ligada também no Claude Code, peça \"me ajuda a começar com o WhatsApp\": a skill de primeiros passos confere o que já está pronto e guia o resto, um passo por vez.\n\nFunciona no Mac e no Windows.",
   "author": {
     "name": "Thales Laray",
     "url": "https://thaleslaray.com.br"
@@ -36,6 +36,15 @@
         "WA_LIMITE_NOVAS_CONVERSAS": "${user_config.WA_LIMITE_NOVAS_CONVERSAS}",
         "WA_IDIOMA_TRANSCRICAO": "${user_config.WA_IDIOMA_TRANSCRICAO}",
         "WA_PEDIDOS_DE_HISTORICO_POR_DIA": "${user_config.WA_PEDIDOS_DE_HISTORICO_POR_DIA}",
+        "WA_CAMINHO_DO_CLAUDE": "${user_config.WA_CAMINHO_DO_CLAUDE}",
+        "WA_HORAS_DE_SILENCIO": "${user_config.WA_HORAS_DE_SILENCIO}",
+        "WA_LIMITE_DE_AVISOS": "${user_config.WA_LIMITE_DE_AVISOS}",
+        "WA_HORAS_PARA_COBRAR": "${user_config.WA_HORAS_PARA_COBRAR}",
+        "WA_REGUA_DE_CERTEZA": "${user_config.WA_REGUA_DE_CERTEZA}",
+        "WA_ATENDER_DESCONHECIDOS": "${user_config.WA_ATENDER_DESCONHECIDOS}",
+        "WA_LIMITE_NOVAS_ATENDIDAS": "${user_config.WA_LIMITE_NOVAS_ATENDIDAS}",
+        "WA_PASTA_DO_ROBO": "${user_config.WA_PASTA_DO_ROBO}",
+        "WA_PROTOCOLO": "${user_config.WA_PROTOCOLO}",
         "WA_INSTALACAO": "extensao"
       }
     }
@@ -44,7 +53,7 @@
     "WA_LIMITE_DIARIO": {
       "type": "number",
       "title": "Limite de respostas por dia",
-      "description": "Quantas mensagens o Claude pode enviar por dia, depois do seu clique (respostas e conversas novas somadas). De 1 a 200; o padrão é 30.",
+      "description": "Quantas mensagens o Claude pode enviar por dia, depois do seu sim (respostas e conversas novas somadas). De 1 a 200; o padrão é 30.",
       "default": 30,
       "min": 1,
       "max": 200,
@@ -53,7 +62,7 @@
     "WA_LIMITE_NOVAS_CONVERSAS": {
       "type": "number",
       "title": "Conversas novas por dia",
-      "description": "Quantas conversas novas (com números que nunca falaram com você) o Claude pode começar por dia, depois do seu clique. De 0 a 20; o padrão é 5; 0 desliga. Começar conversa com desconhecidos é o que mais leva a banimento.",
+      "description": "Quantas conversas novas (com números que nunca falaram com você) o Claude pode começar por dia, depois do seu sim. De 0 a 20; o padrão é 5; 0 desliga. Começar conversa com desconhecidos é o que mais leva a banimento.",
       "default": 5,
       "min": 0,
       "max": 20,
@@ -74,6 +83,75 @@
       "min": 1,
       "max": 500,
       "required": false
+    },
+    "WA_CAMINHO_DO_CLAUDE": {
+      "type": "string",
+      "title": "Caminho do Claude Code",
+      "description": "Onde está o Claude Code neste computador, para o robô do WhatsApp responder pela sua assinatura. Deixe em branco para o servidor procurar sozinho (PATH, ~/.local/bin e outros lugares comuns).",
+      "required": false
+    },
+    "WA_PASTA_DO_ROBO": {
+      "type": "directory",
+      "title": "Pasta do robô",
+      "description": "A pasta onde o robô trabalha quando você pede pelo WhatsApp (conversa com você mesmo e agendas): ele abre o Claude Code ali e segue as regras do projeto dessa pasta (CLAUDE.md, AGENTS.md, .claude). Deixe em branco para usar a sua pasta de usuário. Se a pasta não existir, o robô usa a pasta de usuário e avisa você uma vez por dia.",
+      "required": false
+    },
+    "WA_HORAS_DE_SILENCIO": {
+      "type": "string",
+      "title": "Horas de silencio dos avisos",
+      "description": "Entre que horas o robô não manda avisos por conta própria (o que aparecer nelas fica guardado e chega junto depois), no relógio deste computador. Escreva assim: 22-8. Use nenhum para não ter silêncio. O padrão é 22-8. O alerta de restrição da conta avisa sempre.",
+      "default": "22-8",
+      "required": false
+    },
+    "WA_LIMITE_DE_AVISOS": {
+      "type": "number",
+      "title": "Avisos por dia",
+      "description": "Quantos avisos o robô pode mandar por conta própria em um dia (os guardados no silêncio chegam juntos e contam como um). De 0 a 50; o padrão é 5; 0 desliga os avisos comuns. O alerta de restrição da conta avisa sempre.",
+      "default": 5,
+      "min": 0,
+      "max": 50,
+      "required": false
+    },
+    "WA_HORAS_PARA_COBRAR": {
+      "type": "number",
+      "title": "Horas para cobrar resposta",
+      "description": "Depois de quantas horas uma mensagem sua, lida e sem resposta, numa conversa marcada para cobrar, vira aviso. De 1 a 720; o padrão é 24.",
+      "default": 24,
+      "min": 1,
+      "max": 720,
+      "required": false
+    },
+    "WA_REGUA_DE_CERTEZA": {
+      "type": "number",
+      "title": "Regua de certeza do atendente",
+      "description": "Nas conversas em modo automático, o atendente responde direto quando a nota de certeza dele (0 a 100) é igual ou maior que este valor; abaixo disso, manda um rascunho para você aprovar. De 1 a 100; o padrão é 85.",
+      "default": 85,
+      "min": 1,
+      "max": 100,
+      "required": false
+    },
+    "WA_ATENDER_DESCONHECIDOS": {
+      "type": "boolean",
+      "title": "Atender quem nao esta nos contatos",
+      "description": "Desligado por padrao. Ligado, o atendente tambem atende quem nao esta nos seus contatos e escreveu primeiro (sempre comeca em rascunho, e so se voce nunca tiver escrito para a pessoa). Familia, amigos e grupos nunca entram por acaso.",
+      "default": false,
+      "required": false
+    },
+    "WA_LIMITE_NOVAS_ATENDIDAS": {
+      "type": "number",
+      "title": "Conversas novas atendidas por dia",
+      "description": "Quantas conversas novas o atendente pode comecar a atender por dia. Acima disso, a conversa fica para voce e voce recebe um aviso. De 0 a 30; o padrao e 30.",
+      "default": 30,
+      "min": 0,
+      "max": 30,
+      "required": false
+    },
+    "WA_PROTOCOLO": {
+      "type": "string",
+      "title": "Protocolo MCP (avancado)",
+      "description": "Em branco (o padrão), a extensão fala as duas versões do protocolo, a de 2025 e a de 2026: o Claude Desktop usa a de 2026, em que o formulário de confirmação foi provado. Escreva 2025 para voltar a falar só a de 2025 (o padrão até a 0.26), se o formulário der problema.",
+      "default": "",
+      "required": false
     }
   },
   "tools": [
@@ -83,11 +161,11 @@
     },
     {
       "name": "wa_listar_conversas",
-      "description": "Lista as conversas e os grupos escolhidos"
+      "description": "Lista as conversas e os grupos escolhidos; em quem espera resposta, as prováveis automáticas ficam à parte"
     },
     {
       "name": "wa_ler_conversa",
-      "description": "Lê as mensagens guardadas de uma conversa"
+      "description": "Lê as mensagens guardadas de uma conversa; em grupo, diz para quem é cada mensagem"
     },
     {
       "name": "wa_buscar",
@@ -103,11 +181,11 @@
     },
     {
       "name": "wa_transcrever",
-      "description": "Transcreve neste computador um áudio ou mensagem de voz recebido (na primeira vez, cartão para baixar o modelo, 190 MB)"
+      "description": "Transcreve neste computador um áudio ou mensagem de voz recebido (na primeira vez, o formulário do app para baixar o modelo, 190 MB; na aba Code, vira tarefa e o texto chega quando fica pronto)"
     },
     {
       "name": "wa_buscar_historico",
-      "description": "Pede ao celular mensagens mais antigas de uma conversa"
+      "description": "Pede ao celular mensagens mais antigas de uma conversa (na aba Code, vira tarefa e o resultado chega quando fica pronto)"
     },
     {
       "name": "wa_escolher_grupos",
@@ -123,11 +201,11 @@
     },
     {
       "name": "wa_anotar",
-      "description": "Guarda na memória local um resumo e compromissos de uma conversa (citação conferida)"
+      "description": "Guarda na memória local um resumo e compromissos de uma conversa (citação conferida); fecha como \"não é comigo\" e reabre"
     },
     {
       "name": "wa_memoria",
-      "description": "Lê a memória: resumos e compromissos em aberto, com prazo"
+      "description": "Lê a memória: resumos e compromissos em aberto, com prazo e por que cada um é seu"
     },
     {
       "name": "wa_esquecer",
@@ -143,7 +221,7 @@
     },
     {
       "name": "wa_conferir_rascunho",
-      "description": "Confere um rascunho contra o jeito medido do dono e as regras ativas, antes do cartão (não guarda o texto)"
+      "description": "Confere um rascunho contra o jeito medido do dono e as regras ativas, antes do formulário (não guarda o texto)"
     },
     {
       "name": "wa_como_eu_respondi",
@@ -151,7 +229,7 @@
     },
     {
       "name": "wa_edicoes_dos_rascunhos",
-      "description": "O que o dono mudou nos rascunhos dos cartões antes de enviar, com estatísticas"
+      "description": "O que o dono mudou nos rascunhos antes de enviar (no formulário), com estatísticas"
     },
     {
       "name": "wa_aprender",
@@ -159,7 +237,7 @@
     },
     {
       "name": "wa_atualizar_contatos",
-      "description": "Pede de novo ao celular a agenda de contatos do WhatsApp quando faltar nome (ela já se atualiza sozinha depois do pareamento e toda semana)"
+      "description": "Pede de novo ao celular a agenda de contatos do WhatsApp quando faltar nome (ela já se atualiza sozinha depois do pareamento e toda semana; na aba Code, vira tarefa)"
     },
     {
       "name": "wa_parear",
@@ -171,23 +249,27 @@
     },
     {
       "name": "wa_envio",
-      "description": "Liga ou desliga o envio (com clique)"
+      "description": "Liga ou desliga o envio (com o sim no formulário do app)"
     },
     {
       "name": "wa_responder",
-      "description": "Responde uma conversa ou grupo escolhido (com clique no cartão)"
+      "description": "Responde uma conversa ou grupo escolhido (com o sim no formulário do app)"
     },
     {
       "name": "wa_responder_lote",
-      "description": "Responde várias conversas num cartão só, aprovado com um clique"
+      "description": "Responde várias conversas de uma vez, aprovadas num formulário só"
+    },
+    {
+      "name": "wa_enquete",
+      "description": "Manda uma enquete de 2 a 12 opções (com o sim no formulário do app)"
     },
     {
       "name": "wa_enviar_arquivo",
-      "description": "Envia um arquivo ou uma figurinha (WebP 512x512) deste computador (com clique no cartão)"
+      "description": "Envia um arquivo ou uma figurinha (WebP 512x512) deste computador (com o sim no formulário do app)"
     },
     {
       "name": "wa_iniciar_conversa",
-      "description": "Começa conversa com um número novo (com clique no cartão)"
+      "description": "Começa conversa com um número novo (com o sim no formulário do app)"
     },
     {
       "name": "wa_reagir",
@@ -195,23 +277,123 @@
     },
     {
       "name": "wa_editar",
-      "description": "Edita uma mensagem de texto sua, até 15 min (com clique)"
+      "description": "Edita uma mensagem de texto sua, até 15 min (com o sim no formulário do app)"
     },
     {
       "name": "wa_apagar",
-      "description": "Apaga para todos uma mensagem sua, até 48 h (com clique)"
+      "description": "Apaga para todos uma mensagem sua, até 48 h (com o sim no formulário do app)"
     },
     {
       "name": "wa_desconectar",
-      "description": "Desconecta e apaga tudo deste computador (com clique)"
+      "description": "Desconecta e apaga tudo deste computador, inclusive a transcrição da sessão atual do robô (com o sim no formulário do app)"
+    },
+    {
+      "name": "wa_robo",
+      "description": "Liga (com o formulário do app, que fala do acesso total ao computador) ou desliga o robô, que atende o dono na conversa dele com ele mesmo e nas agendas, atende as conversas marcadas, as salas de pedidos e lê os grupos escolhidos."
+    },
+    {
+      "name": "wa_agendar",
+      "description": "Cria ou muda uma agenda do robô (cron com fuso, ou uma vez só), com o formulário do app."
+    },
+    {
+      "name": "wa_agendas",
+      "description": "Lista as agendas do robô, as pausadas e a guarda de ausência."
+    },
+    {
+      "name": "wa_desagendar",
+      "description": "Apaga uma agenda do robô (na hora)."
+    },
+    {
+      "name": "wa_pausar_agenda",
+      "description": "Pausa ou retoma agendas do robô e liga ou desliga a guarda de ausência (na hora)."
+    },
+    {
+      "name": "wa_cobrar_resposta",
+      "description": "Marca ou desmarca uma conversa para o robô avisar quando uma mensagem sua ficar lida e sem resposta (na hora)."
+    },
+    {
+      "name": "wa_preferencias_de_aviso",
+      "description": "Vê e muda os avisos do robô: pausa, tipos, conversas para cobrar e pausa das agendas (na hora)."
+    },
+    {
+      "name": "wa_atender",
+      "description": "Marca ou desmarca uma conversa individual para o atendente atender, muda o modo (rascunho ou automático) e reativa depois da passagem (na hora, exceto ligar o automático, que pede o seu sim no formulário do app)."
+    },
+    {
+      "name": "wa_ficha",
+      "description": "Cria ou muda a ficha do atendente (com o formulário do app)."
+    },
+    {
+      "name": "wa_ver_ficha",
+      "description": "Lê a ficha do atendente."
+    },
+    {
+      "name": "wa_atendente_conversa",
+      "description": "Do turno do atendente: lê só a conversa que ele atende naquele turno."
+    },
+    {
+      "name": "wa_atendente_memoria",
+      "description": "Do turno do atendente: lê só a memória da conversa que ele atende naquele turno."
+    },
+    {
+      "name": "wa_sala",
+      "description": "Transforma um grupo escolhido numa sala de pedidos, com pessoas autorizadas (criar e ampliar com o formulário do app; tirar e desfazer na hora)."
+    },
+    {
+      "name": "wa_sala_conversa",
+      "description": "Do turno da sala: lê só o grupo que ela atende naquele turno."
+    },
+    {
+      "name": "wa_sala_memoria",
+      "description": "Do turno da sala: lê só a memória do grupo que ela atende naquele turno."
+    },
+    {
+      "name": "wa_leitor_conversa",
+      "description": "Do turno do leitor de grupos: lê só o grupo que ele lê naquele turno."
+    },
+    {
+      "name": "wa_perguntar_ao_leitor",
+      "description": "Do turno do robô (conversa ou agenda): pergunta em texto ao leitor do dono, só leitura, que responde com fatos do WhatsApp (até 8.000 caracteres)."
+    },
+    {
+      "name": "wa_propor_mensagem",
+      "description": "Do turno do robô (conversa ou agenda): propõe uma mensagem a outra pessoa. A primeira proposta devolve o jeito do dono com ela; a reescrita vira rascunho na conversa do dono com ele mesmo e só vai com o \"1\" dele."
+    },
+    {
+      "name": "wa_responder_ao_dono",
+      "description": "Fala do robô: manda texto só para a conversa do dono com ele mesmo, sem formulário. Nunca serve para falar com outra pessoa."
     },
     {
       "name": "wa_confirmar",
-      "description": "Confirma um pedido com o código recebido do cartão"
+      "description": "Só no pareamento: confirma o pedido com o código recebido do cartão do QR"
     },
     {
       "name": "wa_cancelar",
-      "description": "Cancela um pedido pendente"
+      "description": "Só no pareamento: cancela o pedido de pareamento pendente"
+    },
+    {
+      "name": "wa_jeito_conversa",
+      "description": "Do turno da ficha de jeito: lê só a conversa da pessoa cuja ficha está sendo feita naquele turno."
+    },
+    {
+      "name": "wa_modo_do_grupo",
+      "description": "Grupo de insight ou de trabalho: insight vale na hora; trabalho amplia o robô e pede o sim no formulário do app."
+    },
+    {
+      "name": "wa_novidades_dos_insights",
+      "description": "Lê só o que é novo nos grupos de insight desde o último resumo entregue, para o resumo por assunto."
+    },
+    {
+      "name": "wa_papel_no_grupo",
+      "description": "O papel do dono num grupo de trabalho: o que é com ele e o que é com os outros; muda na hora, sem formulário."
+    },
+    {
+      "name": "wa_calibrar",
+      "description": "Calibração: separa mensagens dos grupos de trabalho, guarda as respostas do dono (1 é meu, 2 não é) e mede a regra contra elas; tudo cifrado neste computador."
+    },
+    {
+      "name": "wa_entregar_resumo_de_insights",
+      "description": "Do robô: manda o resumo de insights ao dono, marca até onde resumiu e guarda a fonte no cérebro."
     }
   ],
   "compatibility": {

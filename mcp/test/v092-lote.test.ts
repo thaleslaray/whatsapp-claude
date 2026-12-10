@@ -61,7 +61,9 @@ describe("0.9.2: lote ao vivo gravado uma vez por conversa", () => {
       assert.deepEqual(emLote, umaPorUma);
       // E o banco tem o que se espera (senão a igualdade não prova nada).
       const ana = (emLote as Record<string, { mensagens: Array<{ id: string; texto?: string }>; entrada: Record<string, unknown> }>)[pn(ANA)]!;
-      assert.deepEqual(ana.mensagens.map((x) => x.id), ["A1", "A2", "A4"]);
+      // 0.21.0: a apagada (A3) fica só como marca, sem texto.
+      assert.deepEqual(ana.mensagens.map((x) => x.id), ["A1", "A2", "A3", "A4"]);
+      assert.equal(ana.mensagens[2]!.texto, undefined);
       assert.equal(ana.mensagens[0]!.texto, "oi, editado");
       assert.equal(ana.entrada.nome, "Ana Paula");
     });

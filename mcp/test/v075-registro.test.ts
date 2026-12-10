@@ -101,7 +101,10 @@ describe("0.7.5: registro do aparelho pronto para histórico sob demanda", () =>
     const d = proto.DeviceProps.decode(bytes);
     assert.equal(d.historySyncConfig?.onDemandReady, true);
     assert.equal(d.historySyncConfig?.storageQuotaMb, 10240);
-    assert.equal(d.historySyncConfig?.supportGroupHistory, false);
+    // 0.30.1: a Baileys 7.2.0 passou a anunciar supportGroupHistory: true no registro (validate-connection.js:100). O
+    // embrulho só mexe no onDemandReady e deixa o resto como a Baileys manda; pela spec 0.30.1 o pareamento não muda nesta
+    // versão, e o anúncio fica registrado em .scratch/robo-0.30.1/revisao-01-baileys.md.
+    assert.equal(d.historySyncConfig?.supportGroupHistory, true);
     assert.equal(d.requireFullSync, true);
     assert.equal(d.os, "Mac OS");
   });
