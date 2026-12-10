@@ -326,7 +326,8 @@ describe("M3: arquivo do dono em pessoas/ (que não é ficha) nunca é sobrescri
 
 describe("textos ao dono: README, manifest e instruções do servidor dizem o que a 0.26.0 trouxe", () => {
   const raiz = join(import.meta.dirname, "..");
-  const readme = readFileSync(join(raiz, "..", "README.md"), "utf8");
+  // 0.30.2: a referência detalhada saiu do README para docs/recursos.md; o texto ao dono é os dois juntos.
+  const readme = readFileSync(join(raiz, "..", "README.md"), "utf8") + "\n" + readFileSync(join(raiz, "..", "docs", "recursos.md"), "utf8");
   const manifesto = JSON.parse(readFileSync(join(raiz, "mcpb", "manifest.json"), "utf8")) as { long_description: string };
 
   it("as instruções do servidor: jeito em todos os rascunhos, fichas em pessoas/ com Correções do dono, grupos de insight × trabalho e o resumo guardado em fontes/", async () => {

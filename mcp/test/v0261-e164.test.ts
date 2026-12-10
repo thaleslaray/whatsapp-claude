@@ -330,7 +330,8 @@ describe("mensagens do dono: só contam as ESCRITAS pelo dono (0.28.0: as 20 da 
 
 describe("textos ao dono: README e FICHA dizem o que a 0.26.1 mudou", () => {
   const raiz = join(import.meta.dirname, "..", "..");
-  const readme = readFileSync(join(raiz, "README.md"), "utf8");
+  // 0.30.2: a referência detalhada saiu do README para docs/recursos.md; o texto ao dono é os dois juntos.
+  const readme = readFileSync(join(raiz, "README.md"), "utf8") + "\n" + readFileSync(join(raiz, "docs", "recursos.md"), "utf8");
   const ficha = readFileSync(join(raiz, "FICHA.md"), "utf8");
 
   it("README: nome da ficha com o número em E.164, admin pelo E.164 e pelo LID, frequência só com mensagens escritas por você", () => {

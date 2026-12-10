@@ -14,7 +14,7 @@
 // Nada daqui vai ao registro de ações com conteúdo: só o id público do grupo, o modo e contagens.
 
 import { randomBytes } from "node:crypto";
-import { closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Banco, descricaoCurta, type MensagemGuardada } from "./banco.ts";
 
@@ -45,6 +45,26 @@ export function definirGruposDeInsightConhecidos(lista: readonly string[]): read
   const antes = gruposDeInsightConhecidos;
   gruposDeInsightConhecidos = [...lista];
   return antes;
+}
+
+/** O arquivo local, na pasta de dados (fora do git), com os grupos de insight conhecidos do dono: um nome por linha, `#` comenta. */
+export const ARQUIVO_DOS_GRUPOS_DE_INSIGHT = "grupos-de-insight.txt";
+
+/**
+ * Lê a lista local de grupos de insight conhecidos da pasta de dados. Sem o arquivo (ou sem ler), lista vazia: o padrão
+ * volta a ser só "admin = trabalho, o resto = insight".
+ */
+export function lerGruposDeInsightLocais(dirDados: string): string[] {
+  let texto: string;
+  try {
+    texto = readFileSync(join(dirDados, ARQUIVO_DOS_GRUPOS_DE_INSIGHT), "utf8");
+  } catch {
+    return [];
+  }
+  return texto
+    .split(/\r?\n/u)
+    .map((l) => l.replace(/#.*$/u, "").trim())
+    .filter((l) => l !== "");
 }
 
 /** Minúsculas, sem acento, sem emoji, sem espaço nem pontuação: só letras e números juntos ("🚀 GRUPO de Ofertas!" → "grupodeofertas"). */

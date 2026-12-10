@@ -1196,3 +1196,16 @@ Decisão "Escolha do modo de conexão" da spec 0.30.1 (história 5); ticket `.sc
 **Testado:** `test/v0301-modo.test.ts` (10): instruções, título e descrição; funções do cartão; HTML montado; `escolher_modo` só sem modo; "Usar código" com número inválido (recusado, nada conecta) e válido (pede o código daquele número; o número fora do registro); "Mostrar QR"; número recusado em pedido com modo já dito; aba Code de ponta a ponta com QR e com código. Vistos falhar antes do código (exportações do cartão ausentes; 5 falhas com o servidor de antes).
 
 **Não provado:** o cartão desenhado de verdade no Claude Desktop (os botões, o campo e a troca do texto do botão); o código pedido pelo número num WhatsApp real.
+
+## 0.30.2: documentação no padrão dos repositórios
+
+Pedido do dono em 10/12/2026 ("Sim, no WhatsApp"): aplicar o padrão de `~/Projetos/github-padrao/PADRAO.md`. Só documentação: o comportamento da extensão não muda.
+
+- **README** no formato do padrão: topo centralizado com selos estáticos (versão 0.30.2, extensão `.mcpb`, macOS e Windows, cliente não oficial, MIT) e o diagrama `docs/fluxo.svg`; sumário, "Por que usar", aviso de risco (texto mantido), instalação (com um prompt, manual e "Confirmar pela aba Code"), uso com pedidos de exemplo, tabela "Quem faz o quê", "Como é testado", limites conhecidos, segurança.
+- **docs/recursos.md**: a referência detalhada que estava no README ("Tudo que dá para fazer", "Primeiros passos", "Parear", "Limites e detalhes"), sem perder texto; só os links internos foram corrigidos.
+- **CONTRIBUTING.md** (com "Para quem desenvolve", que saiu do README), `.github/ISSUE_TEMPLATE/bug.md`, `.github/PULL_REQUEST_TEMPLATE.md`; `.env` no `.gitignore`.
+- **Versão:** 0.30.2 em `package.json`, lock, manifest, `versao.ts`, `manifest.test.ts` e `liberar.json`; o título "O robô (0.30.0)" fica. Os testes que conferem o texto do README passam a ler README e `docs/recursos.md` juntos.
+
+**Testado:** `npm test` (1513 testes), `xmllint --noout docs/fluxo.svg`.
+
+**Não provado:** o desenho do README e do diagrama no GitHub (modo claro e escuro) antes da publicação.

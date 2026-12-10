@@ -5,3 +5,5 @@ mcp/src/ui-gerada.ts
 *.mcpb
 notas/
 .DS_Store
+.env
+.env.*

@@ -28,6 +28,7 @@ import { instalarTratadoresDeErro, observarErrosSoltos } from "./saida-segura.ts
 import { midiaDoAutoteste, socketDeAutoteste } from "./socket-de-autoteste.ts";
 import { conferirWasm } from "./wasm.ts";
 import { TransporteComTarefas } from "./tarefas.ts";
+import { definirGruposDeInsightConhecidos, lerGruposDeInsightLocais } from "./grupos-de-insight.ts";
 
 // Erro solto depois da partida vira uma linha limpa no stderr (o processo segue); na partida, sai.
 let iniciado = false;
@@ -44,6 +45,8 @@ let saindo = false;
 
 function iniciar(): void {
   const config = lerConfig();
+  // Publicação: os grupos de insight conhecidos do dono vêm de um arquivo local da pasta de dados, não do código.
+  definirGruposDeInsightConhecidos(lerGruposDeInsightLocais(config.dirDados));
   // 0.7.5: o aparelho se declara pronto para histórico sob demanda (hipótese, registro-do-aparelho.ts). Na partida,
   // antes de qualquer socket da Baileys existir; `WA_SEM_ON_DEMAND_READY=1` desliga.
   const pronto = declararProntoParaHistoricoSobDemanda(semOnDemandReady());

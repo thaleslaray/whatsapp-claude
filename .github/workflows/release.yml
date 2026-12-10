@@ -1,0 +1,77 @@
+# Release automática: a marca de versão (vX.Y.Z) chega ao repositório público e este fluxo testa, gera os anexos
+# (pacote da extensão, resumo de conferência e skill) e cria a release com a seção da versão do CHANGELOG.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+
+      - name: Versão da marca igual à do pacote
+        run: |
+          marca="${GITHUB_REF_NAME#v}"
+          manifest="$(node -p "require('./mcp/mcpb/manifest.json').version")"
+          echo "marca=$marca manifest=$manifest"
+          if [ "$marca" != "$manifest" ]; then
+            echo "::error::A marca $GITHUB_REF_NAME não bate com a versão do manifest ($manifest)."
+            exit 1
+          fi
+
+      - name: Instalar
+        working-directory: mcp
+        run: npm ci --no-audit --no-fund
+
+      - name: Testes
+        working-directory: mcp
+        run: npm test
+
+      - name: Pacote da extensão
+        working-directory: mcp
+        run: npm run pack
+
+      - name: Resumo de conferência e skill
+        run: |
+          mkdir -p dist
+          cp mcp/whatsapp-pessoal.mcpb dist/
+          (cd dist && sha256sum whatsapp-pessoal.mcpb > whatsapp-pessoal.mcpb.sha256)
+          (cd skill && zip -qrX ../dist/rotinas-whatsapp.skill rotinas-whatsapp -x '*.DS_Store')
+          ls -l dist
+
+      - name: Texto da versão (CHANGELOG)
+        run: |
+          versao="${GITHUB_REF_NAME#v}"
+          awk -v v="$versao" '
+            /^## / { if (dentro) exit; if (index($0, "## " v " ") == 1 || $0 == "## " v) { dentro = 1; next } }
+            dentro { print }
+          ' CHANGELOG.md > dist/notas.md
+          if [ ! -s dist/notas.md ] || ! grep -q '[^[:space:]]' dist/notas.md; then
+            echo "::error::O CHANGELOG.md não tem a seção da versão $versao."
+            exit 1
+          fi
+          cat dist/notas.md
+
+      - name: Criar a release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          body_path: dist/notas.md
+          fail_on_unmatched_files: true
+          files: |
+            dist/whatsapp-pessoal.mcpb
+            dist/whatsapp-pessoal.mcpb.sha256
+            dist/rotinas-whatsapp.skill

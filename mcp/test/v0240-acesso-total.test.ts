@@ -420,7 +420,8 @@ describe("J12: Pasta do robô", () => {
     assert.equal(manifest.user_config.WA_PASTA_DO_ROBO?.title, "Pasta do robô");
     assert.equal(manifest.user_config.WA_PASTA_DO_ROBO?.required, false);
     assert.equal(manifest.server.mcp_config.env.WA_PASTA_DO_ROBO, "${user_config.WA_PASTA_DO_ROBO}");
-    const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+    // 0.30.2: a referência detalhada saiu do README para docs/recursos.md; o texto ao dono é os dois juntos.
+    const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8") + "\n" + readFileSync(new URL("../../docs/recursos.md", import.meta.url), "utf8");
     assert.match(readme, /Pasta do robô/);
   });
 });

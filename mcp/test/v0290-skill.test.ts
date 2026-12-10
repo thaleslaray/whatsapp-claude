@@ -290,7 +290,8 @@ describe("J3: a extensão conta listagem e leitura, sem conteúdo, e o wa_estado
 
 describe("textos da 0.29.0", () => {
   const raiz = join(import.meta.dirname, "..", "..");
-  const README = readFileSync(join(raiz, "README.md"), "utf8");
+  // 0.30.2: a referência detalhada saiu do README para docs/recursos.md; o texto ao dono é os dois juntos.
+  const README = readFileSync(join(raiz, "README.md"), "utf8") + "\n" + readFileSync(join(raiz, "docs", "recursos.md"), "utf8");
   const manifesto = JSON.parse(readFileSync(join(import.meta.dirname, "..", "mcpb", "manifest.json"), "utf8")) as { version: string; long_description: string };
 
   it("versão 0.29.0 ou mais nova; o título do robô não volta para trás", () => {

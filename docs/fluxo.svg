@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" role="img" aria-label="O WhatsApp do celular conecta como aparelho vinculado neste computador, onde tudo fica cifrado; o Claude Desktop lê e escreve um rascunho; a mensagem só vai ao WhatsApp depois do seu sim no formulário">
+  <style>
+    .box{fill:#f6f8fa;stroke:#d0d7de}.acc{fill:#ddf4ff;stroke:#54aeff}.ok{fill:#dafbe1;stroke:#4ac26b}.warn{fill:#fff8c5;stroke:#d4a72c}.t{fill:#1f2328;font:600 16px system-ui,sans-serif}.s{fill:#59636e;font:13px system-ui,sans-serif}.l{stroke:#8c959f;stroke-width:2;fill:none}.d{stroke:#8c959f;stroke-width:2;fill:none;stroke-dasharray:6 5}
+    @media (prefers-color-scheme: dark){.box{fill:#161b22;stroke:#30363d}.acc{fill:#0c2d6b;stroke:#1f6feb}.ok{fill:#0f3d1e;stroke:#2ea043}.warn{fill:#3b2e00;stroke:#9e6a03}.t{fill:#e6edf3}.s{fill:#9198a1}.l,.d{stroke:#6e7681}}
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8c959f"/></marker></defs>
+
+  <rect class="box" x="10" y="30" width="190" height="80" rx="12"/>
+  <text class="t" x="105" y="64" text-anchor="middle">WhatsApp</text>
+  <text class="s" x="105" y="86" text-anchor="middle">no seu celular</text>
+  <path class="l" d="M200 70H262" marker-end="url(#a)"/>
+
+  <rect class="acc" x="265" y="30" width="270" height="80" rx="12"/>
+  <text class="t" x="400" y="64" text-anchor="middle">Aparelho vinculado</text>
+  <text class="s" x="400" y="86" text-anchor="middle">neste computador, tudo cifrado</text>
+  <path class="l" d="M535 70H597" marker-end="url(#a)"/>
+
+  <rect class="acc" x="600" y="30" width="270" height="80" rx="12"/>
+  <text class="t" x="735" y="64" text-anchor="middle">Claude Desktop lê</text>
+  <text class="s" x="735" y="86" text-anchor="middle">conversas e grupos escolhidos</text>
+  <path class="l" d="M735 110V182" marker-end="url(#a)"/>
+
+  <rect class="box" x="600" y="185" width="270" height="80" rx="12"/>
+  <text class="t" x="735" y="219" text-anchor="middle">Rascunho</text>
+  <text class="s" x="735" y="241" text-anchor="middle">no seu jeito de escrever</text>
+  <path class="l" d="M600 225H538" marker-end="url(#a)"/>
+
+  <rect class="warn" x="265" y="185" width="270" height="80" rx="12"/>
+  <text class="t" x="400" y="219" text-anchor="middle">Seu sim no formulário</text>
+  <text class="s" x="400" y="241" text-anchor="middle">você corrige o texto antes</text>
+  <path class="l" d="M265 225H203" marker-end="url(#a)"/>
+
+  <rect class="ok" x="10" y="185" width="190" height="80" rx="12"/>
+  <text class="t" x="105" y="219" text-anchor="middle">Envio</text>
+  <text class="s" x="105" y="241" text-anchor="middle">pelo seu número</text>
+  <path class="d" d="M105 185V113" marker-end="url(#a)"/>
+</svg>

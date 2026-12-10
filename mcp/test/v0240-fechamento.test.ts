@@ -19,7 +19,8 @@ import { msg } from "./socket-falso.ts";
 
 const ler = (caminho: string) => readFileSync(new URL(caminho, import.meta.url), "utf8");
 const manifesto = JSON.parse(ler("../mcpb/manifest.json")) as { long_description: string; description: string; tools: Array<{ name: string; description: string }> };
-const readme = ler("../../README.md");
+// 0.30.2: a referência detalhada saiu do README para docs/recursos.md; o texto ao dono é os dois juntos.
+const readme = ler("../../README.md") + "\n" + ler("../../docs/recursos.md");
 
 describe("M1: o rascunho proposto não é seguido de uma confirmação do robô", () => {
   it("as instruções do principal mandam terminar sem texto depois do rascunho (ele já avisa o dono), e não mandam confirmar", () => {

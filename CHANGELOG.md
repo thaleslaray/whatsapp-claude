@@ -2,6 +2,9 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.30.2 (10/12/2026)
+- **Documentação no padrão dos repositórios:** README novo (selos, diagrama do fluxo, exemplos de pedido, quem faz o quê, como é testado, limites conhecidos), a referência completa em `docs/recursos.md`, CONTRIBUTING.md e modelos de issue e de pull request. A extensão não muda.
+
 ## 0.30.1 (10/12/2026)
 - **Baileys 7.2.0** (antes 7.0.2), com libsignal 7.0.1. Os recursos novos da biblioteca (histórico de grupo, status de grupo, chamadas, HD) ficam sem uso; status postado em grupo é descartado, e as chaves de mensagem de grupos não escolhidos e de contatos "nunca ler" não são gravadas.
 - **Erro passageiro não apaga nada:** os dois erros que a 7.2.0 passou a tratar como "saiu da conta" (conflito que não é troca de aparelho e o código 516) param a extensão sem apagar sessão nem dados. Apagar tudo continua só quando o aparelho é removido pelo celular ou o WhatsApp recusa a entrada.

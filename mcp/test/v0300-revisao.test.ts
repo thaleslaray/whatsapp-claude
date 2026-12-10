@@ -187,7 +187,8 @@ describe("textos da 0.30.0", () => {
   });
 
   it("README: o que é para você, o papel no grupo, o \"não é comigo\", as automáticas e a calibração", () => {
-    const readme = readFileSync(join(raiz, "README.md"), "utf8");
+    // 0.30.2: a referência detalhada saiu do README para docs/recursos.md; o texto ao dono é os dois juntos.
+    const readme = readFileSync(join(raiz, "README.md"), "utf8") + "\n" + readFileSync(join(raiz, "docs", "recursos.md"), "utf8");
     const inicio = readme.indexOf("### O que é para você nos grupos (0.30.0)");
     assert.ok(inicio > 0);
     const secao = readme.slice(inicio, readme.indexOf("\n### ", inicio + 5));
