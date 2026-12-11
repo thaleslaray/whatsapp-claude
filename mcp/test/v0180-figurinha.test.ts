@@ -196,7 +196,7 @@ describe("0.18.0: wa_enviar_arquivo com `figurinha`", () => {
     // 0.31.0, ticket 03: o tipo no título e o arquivo numa linha (caminho real e tamanho).
     assert.match(f.message, /^Enviar figurinha no WhatsApp\n/);
     assert.doesNotMatch(f.message, /animada/);
-    assert.match(f.message, /\nArquivo: [^\n]*gato\.webp \([^)\n]+\)\n/);
+    assert.match(f.message, /\nArquivo: [^\n]*gato\.webp \([^)\n]+\)(\n|$)/); // no Linux a linha do arquivo pode ser a última
     assert.deepEqual(Object.keys(f.requestedSchema.properties), ["confirmo"], "figurinha não tem legenda: nada de campo editável");
     assert.equal(f.requestedSchema.properties.confirmo!.default, true, "aceitar já confirma");
     assert.equal(envios(s).length, 0, "nada sem o sim");

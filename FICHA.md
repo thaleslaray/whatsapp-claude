@@ -1255,3 +1255,7 @@ Pedido do dono em 11/12/2026: "esse lance de app… ficou muito pesado, não gos
 - A Baileys 7.2.1 com a sessão de verdade do dono: abrir sem parear de novo, o celular voltando a notificar, a citação 1:1, o 479 e o aparelho antigo.
 - A enquete V6 criada num celular de verdade.
 - O roteiro da seção 15 de `docs/roteiro-de-teste.md`, depois de instalar.
+
+## 0.31.1: release no Linux
+
+A release automática da 0.31.0 parou num teste da figurinha, que exigia uma quebra de linha depois da linha "Arquivo:" do formulário. No Mac vem mais um aviso depois dela; no Linux do GitHub o formulário termina ali. O teste passou a aceitar os dois. A extensão é a mesma da 0.31.0.

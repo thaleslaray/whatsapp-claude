@@ -2,6 +2,10 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.31.1 (11/12/2026)
+
+- Teste da figurinha passa também no Linux (a release automática da 0.31.0 parou nele). A extensão não mudou desde a 0.31.0.
+
 ## 0.31.0 (11/12/2026)
 
 - **Sem telas, só formulário.** A última tela desenhada dentro da conversa, a do QR do pareamento, saiu. Parear agora é só pelo **código de 8 letras**, na aba Code: o formulário mostra o aviso de risco e o número (já preenchido se você disse), e a resposta traz o código e onde digitar no celular. O estado mostra o código enquanto ele vale. Saíram o QR, o cartão e as ferramentas `wa_confirmar`, `wa_cancelar` e `wa_qr`, com a biblioteca de telas e a de QR (o pacote ficou menor).
