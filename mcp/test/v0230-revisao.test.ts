@@ -755,7 +755,7 @@ describe("P1: o token do turno decide quem é 'sem o dono'; o dono no Desktop nu
       await esperar(() => turnosVistos().length === 1);
       const token = (JSON.parse(turnosVistos()[0]!.config) as { mcpServers: { wa: { env: Record<string, string> } } }).mcpServers.wa.env.WA_TOKEN_DO_TURNO;
       assert.match(token ?? "", /^[0-9a-f]{32}$/, "o mcp.json do turno leva o token");
-      const doTurno = (nome: string, args: Record<string, unknown>) => m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
+      const doTurno = (nome: string, args: Record<string, unknown>) => m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
       // A cópia leitora do turno (com o token): só lê.
       const recusada = await doTurno("wa_preferencias_de_aviso", { acao: "pausar_avisos", horas: 2 });
       assert.equal(recusada.isError, true);

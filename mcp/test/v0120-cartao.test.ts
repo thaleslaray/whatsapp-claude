@@ -80,9 +80,9 @@ describe("0.12.0: o par guardado (0.27.0: o que o dono edita no formulário)", (
     // Recusado e fechado no formulário: só a contagem (contam como cancelados).
     await recusar(await chamarCru(c, "wa_responder", { conversa: ANA, texto: "TEXTO RECUSADO QUE NÃO PODE FICAR" }));
     await fechar(await chamarCru(c, "wa_responder", { conversa: ANA, texto: "TEXTO FECHADO QUE NÃO PODE FICAR" }));
-    // Vencido: 10 minutos depois, o aceite encontra o pedido vencido.
+    // Vencido: 30 minutos depois (0.31.0; antes 10), o aceite encontra o pedido vencido.
     const vencer = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "TEXTO VENCIDO QUE NÃO PODE FICAR" });
-    agora += 11 * 60_000;
+    agora += 31 * 60_000;
     assert.equal((await clicar(c, vencer)).isError, true);
     const depois = banco.enviosDeRascunho();
     assert.deepEqual(depois.desistencias, { cancelados: 2, expirados: 1 });

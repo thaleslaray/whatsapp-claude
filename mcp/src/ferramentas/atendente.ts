@@ -139,17 +139,18 @@ export function registrarAtendente(server: McpServer, ctx: Contexto): void {
       const atualAgora = banco.atendenteDoRobo().conversas.find((c) => c.chave === alvo.jid);
       // Ligar o automático (conversa nova em automático, ou rascunho que passa a automático) pede o sim do dono.
       if (modo === "automatico" && atualAgora?.modo !== "automatico") {
-        const nomeDoAlvo = alvo.nome ?? formatarNumero(numeroDe(alvo.jid));
+        const numero = numeroDe(alvo.jid);
+        // 0.31.0, ticket 03: a conversa pelo nome e o número (sem o id); saíram as travas do automático e o "como voltar ao
+        // rascunho" (mecanismo). O aviso do envio direto, sem o "1", fica.
         const previa: Previa = {
           tipo: "atender",
           titulo: "Ligar o modo automático numa conversa",
           alvo: `conversa ${id}`,
+          para: { rotulo: "Conversa", ...(numero ? { numero: formatarNumero(numero) } : {}) },
+          ...(alvo.nome ? { conteudo_de_terceiros: { nome: alvo.nome } } : {}),
           detalhes: [
-            `Conversa: ${nomeDoAlvo}`,
             `Quando a certeza do atendente alcançar a régua (${ctx.config.reguaDeCerteza} de 100), a resposta vai DIRETO à pessoa, sem o seu "1". Abaixo da régua, continua sendo rascunho para você.`,
-            "Nada sai sozinho com o alerta de restrição da conta, com o envio desligado nem quando restam 20% ou menos do limite de respostas do dia.",
             ...(reativar ? ["A pausa da passagem ao dono (se houver) também sai, e o atendente volta a atender a conversa."] : []),
-            "Para voltar ao rascunho, é só pedir ao Claude (não pede confirmação).",
           ],
           botao: "Ligar o automático",
         };
@@ -225,10 +226,8 @@ export function registrarAtendente(server: McpServer, ctx: Contexto): void {
         tipo: "ficha",
         titulo: mudando ? "Mudar a ficha do atendente" : "Criar a ficha do atendente",
         alvo: "este computador",
-        detalhes: [
-          ...CAMPOS_DA_FICHA.filter((c) => pronta[c] !== "").map((c) => `${ROTULO_DOS_CAMPOS[c]}: ${pronta[c]}`),
-          "O atendente segue esta ficha ao preparar rascunhos de resposta nas conversas que você marcar (wa_atender). Em rascunho, nada vai a ninguém sem o seu \"1\"; em automático (que você liga em cada conversa, com o formulário do app), responde direto quando tem certeza.",
-        ],
+        // 0.31.0, ticket 03: só a ficha; saiu a explicação de como o atendente a usa (mecanismo).
+        detalhes: CAMPOS_DA_FICHA.filter((c) => pronta[c] !== "").map((c) => `${ROTULO_DOS_CAMPOS[c]}: ${pronta[c]}`),
         botao: mudando ? "Salvar mudança" : "Criar ficha",
       };
       // O sim salva exatamente o que o formulário mostrou.

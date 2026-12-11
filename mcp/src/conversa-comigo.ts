@@ -1,4 +1,4 @@
-// 0.22.0, tickets 02 e 03: a conversa comigo mesmo. O porteiro decide, para cada mensagem ao vivo, se ela dispara um turno do
+// 0.22.0, tickets 02 e 03: a conversa comigo mesmo. A entrada decide, para cada mensagem ao vivo, se ela dispara um turno do
 // robô. Só dispara o que o DONO escreveu, NA CONVERSA COM ELE MESMO (por número ou por LID), DEPOIS de o robô ser ligado,
 // e que não é eco de mensagem nossa. Tudo o mais é recusado com um motivo, que vai para o registro sem conteúdo, no
 // máximo uma vez por minuto por motivo.
@@ -60,7 +60,7 @@ const TAMANHO_POR_MENSAGEM = 1_000;
 const UM_MINUTO_MS = 60_000;
 const MAXIMO_DE_IDS_VISTOS = 500;
 
-export interface DependenciasDoPorteiro {
+export interface DependenciasDaEntrada {
   ehDono: () => boolean;
   /** Quando o robô foi ligado (ms), ou undefined se está desligado. */
   ligadoEm: () => Promise<number | undefined>;
@@ -79,13 +79,13 @@ export interface DependenciasDoPorteiro {
   agora: () => number;
   /** "pare": encerra o turno em andamento e esvazia a fila do motor. */
   interromper: () => void;
-  /** 0.22.0, ticket 04: o dono escreveu na conversa (qualquer mensagem que o porteiro aceita): sinal de vida da guarda de ausência. */
+  /** 0.22.0, ticket 04: o dono escreveu na conversa (qualquer mensagem que a entrada aceita): sinal de vida da guarda de ausência. */
   aoSinalDoDono?: () => void;
   /** "não pergunte mais", sozinho na mensagem: desliga a guarda de ausência (não vai ao modelo). */
   aoNaoPerguntarMais?: () => void;
   /**
    * 0.23.0: o dono escreveu na conversa: é resposta a um rascunho do atendente ("1", "2" ou texto de mudança, citando-o ou sem
-   * citação quando é o último aberto)? true = o atendente tratou, e o porteiro NÃO vai ao modelo (nem conta no freio).
+   * citação quando é o último aberto)? true = o atendente tratou, e a entrada NÃO vai ao modelo (nem conta no freio).
    */
   aprovarRascunho?: (m: { texto: string; citacao_id?: string; id: string; chave: string }) => Promise<boolean>;
   /** 0.25.1, ticket 05: "rascunhos" (sem citação): lista os rascunhos abertos ao dono. Não vai ao modelo nem envia nada a ninguém. */
@@ -96,13 +96,6 @@ export interface DependenciasDoPorteiro {
   novaConversa?: () => Promise<void>;
   /** 0.24.0, ticket 03: há um turno em andamento no motor (de qualquer tipo)? */
   ocupado?: () => boolean;
-  /**
-   * 0.25.0, ticket 04: as mensagens que vão abrir este turno são a resposta "1"/"sim" à pergunta do porteiro (a última fala do robô)?
-   * true = o turno roda com o porteiro apagado (só ele). Consome a pergunta: chamada uma vez por turno, a resposta só vale uma vez.
-   */
-  liberarPorteiro?: (mensagens: ReadonlyArray<{ texto: string; citacao_id?: string }>) => boolean;
-  /** 0.25.0, ticket 04: o turno barrou alguma ação e terminou falando com o dono: a última fala do robô é a pergunta do porteiro. */
-  marcarPerguntaDoPorteiro?: () => void;
   opcoes?: OpcoesDaConversa;
 }
 
@@ -114,8 +107,8 @@ interface Lote {
   geracao: number;
 }
 
-export class PorteiroDoDono {
-  readonly #d: DependenciasDoPorteiro;
+export class EntradaDoDono {
+  readonly #d: DependenciasDaEntrada;
   readonly #ultimaRecusa = new Map<MotivoDaRecusa, number>();
   readonly #vistas = new Set<string>();
   readonly #o: Required<Omit<OpcoesDaConversa, "temporizador">> & { temporizador: Pick<Temporizador, "setTimeout" | "clearTimeout"> };
@@ -125,7 +118,7 @@ export class PorteiroDoDono {
   /** Quando cada turno da conversa começou (só os da conversa comigo mesmo: agenda e aviso não passam por aqui). */
   #turnos: number[] = [];
   #pausadoAte: number | undefined;
-  /** 0.24.0, ticket 03: um turno da conversa deste porteiro está em andamento; o que o dono mandar espera aqui (juntando) até ele acabar. */
+  /** 0.24.0, ticket 03: um turno da conversa desta entrada está em andamento; o que o dono mandar espera aqui (juntando) até ele acabar. */
   #emTurno = false;
   #espera: { mensagens: Array<MensagemObservada & { chave: string; texto: string }>; resolvers: Array<() => void> } | undefined;
   /** O aviso de "ficou na fila" já saiu neste turno. */
@@ -133,7 +126,7 @@ export class PorteiroDoDono {
   /** Depois de "nova conversa", o contexto das mensagens de antes não vai à sessão nova. */
   #semContexto = false;
 
-  constructor(dependencias: DependenciasDoPorteiro) {
+  constructor(dependencias: DependenciasDaEntrada) {
     this.#d = dependencias;
     const o = dependencias.opcoes ?? {};
     this.#o = {
@@ -374,9 +367,7 @@ export class PorteiroDoDono {
         const contexto = this.#semContexto ? undefined : await this.#contexto(mensagens);
         this.#semContexto = false;
         if (geracao !== this.#geracao) return void this.#d.registrar({ evento: "robo_recusa", motivo: "interrompido_antes_de_rodar" });
-        // 0.25.0, ticket 04: o "1"/"sim" à pergunta do porteiro libera só este turno.
-        const liberar = this.#d.liberarPorteiro?.(mensagens.map((x) => ({ texto: x.texto, ...(x.citacao_id ? { citacao_id: x.citacao_id } : {}) }))) === true;
-        const r = await this.#d.rodar({ tipo: "conversa", instrucao: mensagens.map((x) => x.texto).join("\n"), ...(contexto ? { contexto } : {}), ...(liberar ? { liberarPorteiro: true } : {}) });
+        const r = await this.#d.rodar({ tipo: "conversa", instrucao: mensagens.map((x) => x.texto).join("\n"), ...(contexto ? { contexto } : {}) });
         if (r.ok && r.respostas_ao_dono > 0) {
           deuCerto = true;
         } else if (r.ok && r.texto.trim() !== "") {
@@ -392,8 +383,6 @@ export class PorteiroDoDono {
           // Nada foi entregue ao dono: não vale ✅.
           this.#d.registrar({ evento: "robo_resposta", origem: "sem_resposta" });
         }
-        // 0.25.0, ticket 04: o porteiro barrou e o robô falou com o dono por último: essa fala é a pergunta do porteiro.
-        if (r.ok && r.porteiro_barrou && deuCerto) this.#d.marcarPerguntaDoPorteiro?.();
       } finally {
         // Uma reação substitui a outra na mesma mensagem.
         await this.#d.reagir(ultima.jid, ultima.id, deuCerto ? EMOJI_DEU_CERTO : EMOJI_NAO_DEU_CERTO).catch(() => undefined);

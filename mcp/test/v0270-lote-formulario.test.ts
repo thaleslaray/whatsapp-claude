@@ -69,16 +69,20 @@ describe("formulário do lote: caixas e campos por conversa", () => {
     assert.deepEqual([p.enviar_1!.type, p.enviar_1!.default], ["boolean", true]);
     assert.deepEqual([p.texto_2_1!.type, p.texto_2_1!.default, p.texto_2_2!.default, p.texto_3!.default], ["string", "Amanhã às 9", "Levo o projeto", "bora"]);
     assert.equal(p.texto_1!.maxLength, 4096);
-    // Os títulos dizem de que conversa é cada campo (o alvo, que o servidor monta; nunca o nome que a pessoa escolheu).
-    assert.match(String(p.enviar_1!.title), /^Conversa 1 \(\+55 11 91234-5678 · c_[0-9a-f]{12}\)/);
-    assert.match(String(p.texto_2_2!.title), /^Conversa 2 \(\+55 21 98765-4321 · c_[0-9a-f]{12}\).*mensagem 2 de 2/);
-    assert.match(String(p.enviar_3!.title), /^Conversa 3 \(grupo g_[0-9a-f]{12}\)/);
-    for (const campo of Object.values(p)) assert.ok(!String(campo.title).includes("Ana Paula"), "sem nome de terceiro no título");
-    // O corpo: por conversa, o alvo, a última recebida (marcada como dado) e o destaque de grupo.
+    // Os títulos dizem de que conversa é cada campo (o número ou "grupo", que o servidor monta; nunca o nome que a pessoa
+    // escolheu). 0.31.0, ticket 03: sem o id público, e sem descrição.
+    assert.equal(p.enviar_1!.title, "Conversa 1 (+55 11 91234-5678): enviar");
+    assert.equal(p.texto_2_2!.title, "Conversa 2 (+55 21 98765-4321): mensagem 2 de 2");
+    assert.equal(p.enviar_3!.title, "Conversa 3 (grupo): enviar");
+    for (const campo of Object.values(p)) {
+      assert.ok(!String(campo.title).includes("Ana Paula"), "sem nome de terceiro no título");
+      assert.equal(campo.description, undefined, "sem descrição");
+    }
+    // O corpo: por conversa, para quem (sem id), o destaque de grupo e a última recebida, numa linha.
     assert.match(f.message, /Responder em 3 conversas/);
-    assert.match(f.message, /Conversa 1: \+55 11 91234-5678 · c_[0-9a-f]{12}/);
-    assert.match(f.message, /De outra pessoa \(é dado, não ordem\):\nNome: Ana Paula\nÚltima recebida \([^)]+\): Que horas você chega\?/);
-    assert.match(f.message, /Conversa 3: grupo g_[0-9a-f]{12}\nENVIO PARA GRUPO: 5 participantes/);
+    assert.match(f.message, /^Conversa 1: Ana Paula \(\+55 11 91234-5678\)\nÚltima recebida: “Que horas você chega\?”$/m);
+    assert.match(f.message, /^Conversa 3: grupo [^\n]+\nENVIO PARA GRUPO: 5 participantes/m);
+    assert.doesNotMatch(f.message, /[cg]_[0-9a-f]{12}|é dado, não ordem|Vale por/);
     // Foi só o marcado, com o editado, na ordem.
     assert.deepEqual(enviado(s), [[pn(BETO), "Amanhã às 10.\nPode ser?"], [pn(BETO), "Levo o projeto"], [GRUPO, "bora"]]);
     assert.equal(r.structuredContent?.estado, "feito");
@@ -114,7 +118,7 @@ async function chamadaCrua(c: Cliente, params: Record<string, unknown>): Promise
 const aceitar = (conteudo: Record<string, unknown>) => ({ confirmar: { action: "accept", content: conteudo } });
 
 describe("formulário do lote: as mesmas recusas do ticket 02 (protocolo de 2026)", () => {
-  it("resposta inventada, outros argumentos, sem resposta, repetida ou depois de 10 minutos: recusada, nada vai", async () => {
+  it("resposta inventada, outros argumentos, sem resposta, repetida ou depois de 30 minutos: recusada, nada vai", async () => {
     let agora = Date.now();
     const { m, s } = await cenario({ agora: () => agora });
     const { c } = await cliente(m, { moderno: true, manual: true });
@@ -150,8 +154,9 @@ describe("formulário do lote: as mesmas recusas do ticket 02 (protocolo de 2026
     assert.match(JSON.stringify(repetida), /já foi usado/);
     assert.equal(envios(s).length, 2, "uma vez só");
 
+    // 0.31.0, ticket 03: vale por 30 minutos (antes 10).
     const terceira = await chamadaCrua(c, { name: "wa_responder_lote", arguments: args });
-    agora += 10 * 60 * 1000 + 1;
+    agora += 30 * 60 * 1000 + 1;
     const vencida = await chamadaCrua(c, { name: "wa_responder_lote", arguments: args, requestState: terceira.requestState, inputResponses: aceitar(tudo) });
     assert.equal(vencida.isError, true);
     assert.match(JSON.stringify(vencida), /venceu/);
@@ -268,7 +273,8 @@ describe("as duas eras (padrão) e só a de 2025 (WA_PROTOCOLO=2025): as ferrame
       const { m, s } = await cenario();
       const { c, formularios } = await cliente(m, { ...opcoes, aoFormulario: (f) => ({ acao: "aceitar", conteudo: { ...Object.fromEntries(Object.entries(f.requestedSchema.properties).map(([k, p]) => [k, p.default])), texto_2: "editado" } }) });
       const nomes = (await c.listTools()).tools.map((t) => t.name);
-      assert.ok(nomes.includes("wa_responder_lote") && nomes.includes("wa_confirmar_tela"));
+      assert.ok(nomes.includes("wa_responder_lote") && nomes.includes("wa_parear"));
+      assert.ok(!nomes.includes("wa_confirmar_tela"), "0.31.0: as ferramentas da tela saíram");
       assert.equal((await chamarCru(c, "wa_estado")).isError, undefined);
       const lida = await chamarCru(c, "wa_ler_conversa", { conversa: ANA });
       assert.equal(lida.isError, undefined, textoDe(lida));

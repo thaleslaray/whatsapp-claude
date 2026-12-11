@@ -1,5 +1,7 @@
-// Fase 2: wa_parear (aviso de risco, QR no cartão, "Conectado como …"), wa_desconectar e loggedOut.
-// Socket falso e relógio falso: nada conecta ao WhatsApp e nenhum QR real é gerado (o QR é uma string de teste).
+// Fase 2: wa_parear (aviso de risco, "Conectado como …"), wa_desconectar e loggedOut.
+// 0.31.0, ticket 01: o pareamento é só por código, pelo formulário do app (o QR e o cartão saíram): o sim do dono gera o
+// código de 8 letras, que volta na resposta. Socket falso e relógio falso: nada conecta ao WhatsApp; o QR que a Baileys
+// manda antes de pedir o código é uma string de teste, e o código também.
 
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -8,9 +10,8 @@ import { afterEach, describe, it } from "node:test";
 import { DisconnectReason } from "@whiskeysockets/baileys";
 import { trocarSaidaDoLog } from "../src/log.ts";
 import { PRAZO_DO_PAREAMENTO_MS } from "../src/transporte.ts";
-import { ANA, assentar, chamarCru, clicar, conectar, conectarCliente, DONO, formularioDe, GRUPO, ligarEnvio, montar, pedidoDa, pn, RelogioFalso, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
+import { ANA, assentar, chamarCru, clicar, conectar, conectarCliente, DONO, fechar, formularioDe, GRUPO, ligarEnvio, montar, pn, recusar, RelogioFalso, textoDe, type Montagem } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
-import { validarMatriz } from "../ui/qr.js";
 
 type Cliente = Awaited<ReturnType<typeof conectarCliente>>["cliente"];
 let m: Montagem | undefined;
@@ -26,126 +27,107 @@ afterEach(async () => {
 });
 
 const QR = "2@QR-DE-TESTE-NAO-REAL,chave-publica-falsa,identidade-falsa,segredo-falso";
+const CODIGO = "ABCD1234";
+const NUMERO = "5511988887777";
 
-/** Sem sessão, com relógio falso e cliente com cartão. */
+/** Sem sessão, com relógio falso e o cliente da aba Code (com formulário). */
 async function semSessao(): Promise<{ c: Cliente; relogio: RelogioFalso; linhas: string[] }> {
   const relogio = new RelogioFalso();
   const linhas: string[] = [];
   restaurarLog = trocarSaidaDoLog((l) => linhas.push(l));
-  m = await montar({ pareada: false, temporizador: relogio, agora: () => relogio.agora() });
+  m = await montar({ pareada: false, temporizador: relogio, agora: () => relogio.agora(), esperaDoCodigoMs: 2_000 });
   await m.ctx.partida();
   const { cliente, fechar } = await conectarCliente(m.ctx);
   fecharCliente = fechar;
   return { c: cliente, relogio, linhas };
 }
 
-const estadoDoPareamento = (c: Cliente, previa: Resultado) => chamarCru(c, "wa_estado_pareamento_tela", { id: pedidoDa(previa).id });
-
 describe("wa_parear", () => {
-  it("etapa 1: aviso de risco e o botão \"Entendo o risco, mostrar o QR\"; sem o clique nada conecta", async () => {
+  it("etapa 1: formulário com o aviso de risco e o número; sem o sim nada conecta (recusar e fechar também não)", async () => {
     const { c } = await semSessao();
-    const previa = await chamarCru(c, "wa_parear");
-    assert.equal(previa.isError, undefined, textoDe(previa));
-    const p = previa._meta!.previa as { tipo: string; botao: string; riscos: string[]; detalhes: string[] };
-    assert.equal(p.tipo, "parear");
-    assert.equal(p.botao, "Entendo o risco, mostrar o QR");
-    const riscos = p.riscos.join(" ");
-    for (const trecho of [/não oficial/i, /viola os Termos/, /restringir ou banir/, /número secundário/]) assert.match(riscos, trecho);
-    assert.match(String(previa.structuredContent!.para_o_claude), /Pare aqui e espere o clique/);
+    const previa = await chamarCru(c, "wa_parear", { numero: NUMERO });
+    const f = formularioDe(previa);
+    for (const trecho of [/não oficial/i, /viola os Termos/, /restringir ou banir/, /número secundário/]) assert.match(f.message, trecho);
+    // 0.31.0, ticket 03: enxuto. Onde digitar e o prazo de 5 minutos vêm na resposta, com o código (etapa 2).
+    assert.doesNotMatch(f.message, /Conectar com número de telefone|5 minutos|Vale por/);
+    assert.equal(f.requestedSchema.properties.numero!.default, NUMERO, "o número do argumento já vem no campo");
+    assert.deepEqual(f.requestedSchema.required, ["numero"]);
+    assert.equal(m!.fabrica.sockets.length, 0, "sem o sim, nenhum socket");
 
-    assert.equal(m!.fabrica.sockets.length, 0, "sem clique, nenhum socket");
-    const antes = await estadoDoPareamento(c, previa);
-    assert.equal(antes.structuredContent!.etapa, "aguardando_clique");
-    assert.equal(antes._meta, undefined);
-
-    // O modelo sem o código do clique não pareia (desde a 0.5.0 o wa_confirmar aceita o pareamento, mas só com o código
-    // que o clique no cartão manda no chat; ver v050.test.ts).
-    const semCodigo = await chamarCru(c, "wa_confirmar", { id: pedidoDa(previa).id, codigo: "0".repeat(32) });
-    assert.equal(semCodigo.isError, true);
+    assert.equal((await recusar(previa)).isError, undefined);
+    const fechada = await chamarCru(c, "wa_parear", { numero: NUMERO });
+    assert.equal((await fechar(fechada)).isError, undefined);
     assert.equal(m!.fabrica.sockets.length, 0);
-
-    // Cancelar também não conecta.
-    await chamarCru(c, "wa_cancelar_pedido", { id: pedidoDa(previa).id });
+    // A mesma resposta de novo não vale: o pedido acabou.
     assert.equal((await clicar(c, previa)).isError, true);
     assert.equal(m!.fabrica.sockets.length, 0);
     assert.equal((await m!.ctx.nucleo()).sessao.temArquivos(), false, "nem credenciais foram criadas");
   });
 
-  it("etapa 2 e 3: o clique conecta, o QR vai para o cartão (só no _meta, como matriz), contagem de 60 s, e \"Conectado como\"", async () => {
+  it("etapa 2 e 3: o sim conecta e pede o código do número do campo; a resposta traz o código, onde digitar e os segundos; depois \"Conectado como\"", async () => {
     const { c, relogio, linhas } = await semSessao();
     const visiveis: string[] = []; // tudo o que o modelo poderia ler
-    const previa = await chamarCru(c, "wa_parear");
-    visiveis.push(JSON.stringify(previa.structuredContent), textoDe(previa));
-    const clique = await clicar(c, previa);
-    assert.equal(clique.isError, undefined, textoDe(clique));
-    visiveis.push(JSON.stringify(clique.structuredContent), textoDe(clique));
-    assert.equal(m!.fabrica.sockets.length, 1, "o clique abriu o socket");
+    const previa = await chamarCru(c, "wa_parear", { numero: "+55 (11) 98888-7777" });
+    visiveis.push(JSON.stringify(previa));
+    m!.fabrica.pareamento.proximo = CODIGO;
+    const sim = await clicar(c, previa);
+    assert.equal(sim.isError, undefined, textoDe(sim));
+    visiveis.push(JSON.stringify(sim.structuredContent), textoDe(sim));
+    assert.deepEqual(m!.fabrica.pareamento.pedidos, [NUMERO], "o código foi pedido para o número, só dígitos");
+    assert.equal(m!.fabrica.sockets.length, 1, "o sim abriu o socket");
     const s = m!.socket();
     assert.equal(s.config.markOnlineOnConnect, false);
+    const resultado = sim.structuredContent!.resultado as Record<string, unknown>;
+    assert.equal(resultado.codigo_de_pareamento, CODIGO);
+    assert.equal(resultado.segundos_restantes, PRAZO_DO_PAREAMENTO_MS / 1000);
+    assert.match(String(resultado.onde_digitar), /Aparelhos conectados > Conectar um aparelho > Conectar com número de telefone/);
+    assert.match(textoDe(sim), new RegExp(`Código de pareamento: ${CODIGO}`));
+    assert.match(textoDe(sim), /Conectar com número de telefone/);
 
-    const gerando = await estadoDoPareamento(c, previa);
-    assert.equal(gerando.structuredContent!.etapa, "gerando_qr");
-
-    s.qr(QR);
-    const comQr = await estadoDoPareamento(c, previa);
-    assert.equal(comQr.structuredContent!.etapa, "qr");
-    assert.equal(comQr.structuredContent!.segundos_restantes, 60);
-    const matriz = comQr._meta!.qr_matriz as { tamanho: number; linhas: string[] };
-    assert.ok(validarMatriz(matriz), "matriz de QR válida");
-    assert.ok(!JSON.stringify(matriz).includes(QR), "a matriz não carrega o texto do QR");
-    assert.ok(!JSON.stringify(comQr.structuredContent).includes(QR) && !textoDe(comQr).includes(QR));
-    assert.ok(!JSON.stringify(comQr.structuredContent).includes("linhas"), "a matriz também não vai no structuredContent");
-
+    // O andamento, sem tela: o wa_estado diz o código e os segundos que faltam.
     relogio.avancar(20_000);
-    assert.equal((await estadoDoPareamento(c, previa)).structuredContent!.segundos_restantes, 40);
-    s.qr(`${QR}-2`); // o WhatsApp manda um QR novo a cada 60 s
-    const novo = await estadoDoPareamento(c, previa);
-    assert.equal(novo.structuredContent!.segundos_restantes, 60);
-    assert.notDeepEqual(novo._meta!.qr_matriz, matriz, "QR novo, matriz nova");
-
-    // O modelo pergunta como está: vê a etapa, nunca o QR.
-    for (const nome of ["wa_estado", "wa_listar_conversas", "wa_listar_grupos"]) {
-      const r = await chamarCru(c, nome);
-      visiveis.push(JSON.stringify(r));
-    }
     const estado = await chamarCru(c, "wa_estado");
-    assert.equal(estado.structuredContent!.situacao, "aguardando_qr");
-    assert.match(String(estado.structuredContent!.para_o_claude), /QR está no cartão/);
+    assert.equal(estado.structuredContent!.situacao, "aguardando_codigo");
+    assert.deepEqual(estado.structuredContent!.pareamento, { codigo_de_pareamento: CODIGO, segundos_restantes: PRAZO_DO_PAREAMENTO_MS / 1000 - 20, onde_digitar: resultado.onde_digitar });
+    assert.match(String(estado.structuredContent!.para_o_claude), new RegExp(`o código é ${CODIGO}`));
+    for (const nome of ["wa_estado", "wa_listar_conversas", "wa_listar_grupos"]) visiveis.push(JSON.stringify(await chamarCru(c, nome)));
 
-    // O celular lê o QR: a Baileys grava o `me`, reinicia (515) e conecta.
+    // O dono digita o código no celular: a Baileys grava o `me`, reinicia (515) e conecta.
     s.emitir("connection.update", { isNewLogin: true });
-    assert.equal((await estadoDoPareamento(c, previa)).structuredContent!.etapa, "conectando");
+    assert.equal((await chamarCru(c, "wa_estado")).structuredContent!.situacao, "conectando");
     s.emitir("creds.update", { me: { id: `${DONO}:9@s.whatsapp.net`, name: "Dono Teste" } });
     s.fechar(DisconnectReason.restartRequired);
-    assert.equal((await estadoDoPareamento(c, previa)).structuredContent!.etapa, "conectando");
     relogio.avancar(1_000);
     assert.equal(m!.fabrica.sockets.length, 2, "reconectou com as credenciais novas");
     m!.socket().abrir();
     await assentar(m!);
-    const pronto = await estadoDoPareamento(c, previa);
-    assert.equal(pronto.structuredContent!.etapa, "conectado");
-    assert.equal(pronto.structuredContent!.conectado_como, "+55 11 98888-7777 (Dono Teste)");
-    assert.match(textoDe(pronto), /^Conectado como \+55 11 98888-7777/);
+    const pronto = await chamarCru(c, "wa_estado");
+    assert.equal(pronto.structuredContent!.situacao, "conectado");
+    assert.equal(pronto.structuredContent!.pareamento, undefined, "conectado, sem código");
+    assert.deepEqual(pronto.structuredContent!.dono, { numero: "+55 11 98888-7777", nome: "Dono Teste" });
     relogio.avancar(PRAZO_DO_PAREAMENTO_MS);
     assert.equal(m!.ctx.transporte!.estado().situacao, "conectado", "o prazo de 5 min foi cancelado ao conectar");
     const { sessao } = await m!.ctx.nucleo();
     await sessao.esperar();
     assert.equal(await sessao.pareada(), true);
-    const depois = await chamarCru(c, "wa_parear");
+    const depois = await chamarCru(c, "wa_parear", { numero: NUMERO });
     assert.equal(depois.isError, true, "com sessão salva, wa_parear recusa");
     assert.match(String(depois.structuredContent!.erro), /já está pareado/);
 
-    // Nada do que o modelo pode ler, nem o log, nem o registro de ações, tem o QR.
-    for (const t of [...visiveis, ...linhas, existsSync(m!.caminhoRegistro) ? readFileSync(m!.caminhoRegistro, "utf8") : ""]) {
+    // Nada do que o modelo pode ler, nem o log, nem o registro de ações, tem o QR; o registro também não tem o código.
+    const registro = existsSync(m!.caminhoRegistro) ? readFileSync(m!.caminhoRegistro, "utf8") : "";
+    for (const t of [...visiveis, ...linhas, registro]) {
       assert.ok(!t.includes(QR) && !t.includes("QR-DE-TESTE"), `o QR vazou: ${t.slice(0, 120)}`);
     }
+    assert.ok(!registro.includes(CODIGO), "o código não vai ao registro de ações");
+    assert.match(registro, /"ferramenta":"wa_parear"/);
+    assert.ok(!registro.includes(NUMERO), "nem o número");
   });
 
   it("pareamento não concluído em 5 minutos apaga a sessão; dá para começar de novo", async () => {
     const { c, relogio } = await semSessao();
-    const previa = await chamarCru(c, "wa_parear");
-    await clicar(c, previa);
-    m!.socket().qr(QR);
+    m!.fabrica.pareamento.proximo = CODIGO;
+    assert.equal((await clicar(c, await chamarCru(c, "wa_parear", { numero: NUMERO }))).isError, undefined);
     const { sessao } = await m!.ctx.nucleo();
     await m!.ctx.transporte!.esperar();
     assert.ok(sessao.temArquivos(), "credenciais provisórias gravadas");
@@ -153,34 +135,17 @@ describe("wa_parear", () => {
     await m!.ctx.transporte!.esperar();
     await sessao.esperar();
     assert.equal(sessao.temArquivos(), false);
-    const fim = await estadoDoPareamento(c, previa);
-    assert.equal(fim.structuredContent!.etapa, "expirado");
-    assert.match(String(fim.structuredContent!.mensagem), /5 minutos/);
     const estado = await chamarCru(c, "wa_estado");
     assert.equal(estado.structuredContent!.situacao, "expirado");
+    assert.equal(estado.structuredContent!.pareamento, undefined);
     assert.match(String(estado.structuredContent!.para_o_claude), /wa_parear/);
 
-    // De novo: transporte novo, credenciais novas.
-    const outra = await chamarCru(c, "wa_parear");
-    assert.equal((await clicar(c, outra)).isError, undefined);
+    // De novo: transporte novo, credenciais novas, código novo.
+    m!.fabrica.pareamento.proximo = "WXYZ9876";
+    const outra = await clicar(c, await chamarCru(c, "wa_parear", { numero: NUMERO }));
+    assert.equal(outra.isError, undefined, textoDe(outra));
     assert.equal(m!.fabrica.sockets.length, 2);
-    m!.socket().qr(`${QR}-novo`);
-    assert.equal((await estadoDoPareamento(c, outra)).structuredContent!.etapa, "qr");
-    // O cartão velho, já confirmado, mostra o mesmo pareamento em andamento (há um só por Mac).
-    assert.equal((await estadoDoPareamento(c, previa)).structuredContent!.etapa, "qr");
-  });
-
-  it("a ferramenta da tela só responde a pedido de pareamento", async () => {
-    m = await montar();
-    const s = await conectar(m);
-    s.mensagens([msg({ jid: pn(ANA), texto: "oi" })]);
-    await assentar(m);
-    const { cliente: c, fechar } = await conectarCliente(m.ctx);
-    fecharCliente = fechar;
-    const envio = await chamarCru(c, "wa_envio", { ligar: true });
-    const r = await estadoDoPareamento(c, envio);
-    assert.equal(r.structuredContent!.etapa, "inexistente");
-    assert.equal(r._meta, undefined);
+    assert.equal((outra.structuredContent!.resultado as Record<string, unknown>).codigo_de_pareamento, "WXYZ9876");
   });
 });
 
@@ -227,7 +192,7 @@ describe("wa_desconectar e loggedOut apagam tudo (menos a contagem de envios do 
     const previa = await chamarCru(c, "wa_desconectar");
     const f = formularioDe(previa);
     assert.match(f.message, /^NÃO TEM VOLTA\./);
-    assert.match(f.message, /Ação sem volta/);
+    assert.match(f.message, /Apaga a sessão/);
     assert.equal(f.requestedSchema.properties.confirmo!.default, false);
     assert.equal(s.chamadas.filter((x) => x.metodo === "logout").length, 0, "sem o sim, sem logout");
     assert.equal((await m!.ctx.nucleo()).banco.listarConversas().length, 2);

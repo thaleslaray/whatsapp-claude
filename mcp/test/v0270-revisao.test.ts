@@ -65,7 +65,7 @@ describe("M1: turno do robô nunca abre nem responde formulário", () => {
   it("pelo canal, com token de turno e cliente que declara formulário: Bloqueado, nenhum pedido criado, nada vai", async () => {
     const { m, s } = await cenario();
     const executar = m.ctx.ferramentas.get("wa_responder")!.executar;
-    const r = await executar({ conversa: ANA, texto: "Chego às 8" }, { temTela: false, viaCanal: true, temFormulario: true, tokenDoTurno: TOKEN });
+    const r = await executar({ conversa: ANA, texto: "Chego às 8" }, { viaCanal: true, temFormulario: true, tokenDoTurno: TOKEN });
     assert.equal(r.isError, true, JSON.stringify(r));
     assert.equal((r as { resultType?: unknown }).resultType, undefined, "não é formulário");
     assert.equal(textoDe(r as never), MENSAGEM_BLOQUEADO);
@@ -83,7 +83,6 @@ describe("M1: turno do robô nunca abre nem responde formulário", () => {
 
     const executar = m.ctx.ferramentas.get("wa_responder")!.executar;
     const doTurno = await executar(args, {
-      temTela: false,
       viaCanal: true,
       temFormulario: true,
       tokenDoTurno: TOKEN,

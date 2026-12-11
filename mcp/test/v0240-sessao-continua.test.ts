@@ -155,7 +155,7 @@ async function chegarSemEsperar(texto: string): Promise<void> {
   await assentar(m!);
 }
 const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) =>
-  m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
+  m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
 // 0.28.0: a primeira proposta para uma conversa no turno volta com o jeito do dono e não vira rascunho; a segunda (igual) vira.
 const proporComJeito = async (args: Record<string, unknown>, token?: string) => {
   const r = await chamarFerramenta("wa_propor_mensagem", args, token);

@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { proto } from "@whiskeysockets/baileys";
-import { ANA, assentar, BETO, chamar, chamarCru, clicar, conectar, conectarCliente, DONO, GRUPO, ligarEnvio, montar, OUTRO_GRUPO, pn, textoDe, type Montagem } from "./ajuda.ts";
+import { ANA, assentar, BETO, chamar, chamarCru, clicar, conectar, conectarCliente, DONO, formularioDe, GRUPO, ligarEnvio, montar, OUTRO_GRUPO, pn, textoDe, type Montagem } from "./ajuda.ts";
 import { msg, type SocketFalso } from "./socket-falso.ts";
 import { abrirVoto, hashDaOpcao, resultadoDaEnquete, situacaoDaLigacao } from "../src/eventos.ts";
 
@@ -246,34 +246,37 @@ describe("0.21.0: restrição trava o envio", () => {
 });
 
 describe("0.21.0: pareamento por código", () => {
-  it("valida método e número; com o clique, pede o código depois do primeiro QR e mostra no cartão", async () => {
-    m = await montar({ pareada: false });
+  // 0.31.0, ticket 01: o pareamento é só por código, pelo formulário (sem `metodo`, sem cartão): o código vem na resposta
+  // do sim e no wa_estado.
+  it("valida o número; com o sim, pede o código depois do primeiro QR e mostra na resposta e no wa_estado", async () => {
+    m = await montar({ pareada: false, esperaDoCodigoMs: 2_000 });
     await m.ctx.partida();
     const { cliente: c, fechar } = await conectarCliente(m.ctx);
     fecharCliente = fechar;
-    assert.equal((await chamarCru(c, "wa_parear", { metodo: "codigo" })).isError, true);
-    assert.equal((await chamarCru(c, "wa_parear", { metodo: "codigo", numero: "123" })).isError, true);
-    assert.equal((await chamarCru(c, "wa_parear", { metodo: "qr", numero: "5511999998888" })).isError, true);
-    const previa = await chamarCru(c, "wa_parear", { metodo: "codigo", numero: "+55 (11) 99999-8888" });
+    assert.equal((await chamarCru(c, "wa_parear", { numero: "123" })).isError, true);
+    assert.equal((await chamarCru(c, "wa_parear", { metodo: "codigo", numero: "5511999998888" })).isError, true, "sem `metodo` desde a 0.31.0");
+    const previa = await chamarCru(c, "wa_parear", { numero: "+55 (11) 99999-8888" });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.equal((previa._meta!.previa as Obj).botao, "Entendo o risco, mostrar o código");
+    assert.equal(formularioDe(previa).requestedSchema.properties.numero!.default, "5511999998888");
     const pedidos: string[] = [];
     const clicando = clicar(c, previa);
-    // O socket nasce no clique; o código é pedido no primeiro QR.
+    // O socket nasce no sim; o código é pedido no primeiro QR.
     for (let i = 0; i < 50 && m.fabrica.sockets.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
     const s = m.socket() as SocketFalso & { requestPairingCode?: (n: string) => Promise<string> };
     s.requestPairingCode = async (n: string) => {
       pedidos.push(n);
       return "ABCD1234";
     };
-    s.qr();
-    const clique = await clicando;
-    assert.equal(clique.isError, undefined, textoDe(clique));
     await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(pedidos, [], "sem o QR, o código não é pedido");
+    s.qr();
+    const sim = await clicando;
+    assert.equal(sim.isError, undefined, textoDe(sim));
     assert.deepEqual(pedidos, ["5511999998888"]);
-    const tela = await chamarCru(c, "wa_estado_pareamento_tela", { id: (previa.structuredContent as Obj).pedido as string });
-    assert.equal(tela.structuredContent!.etapa, "codigo");
-    assert.equal(tela.structuredContent!.codigo_de_pareamento, "ABCD1234");
-    assert.match(String(tela.structuredContent!.para_o_claude ?? JSON.stringify(tela.structuredContent)), /Conectar com número de telefone|ABCD1234/);
+    assert.equal((sim.structuredContent!.resultado as Obj).codigo_de_pareamento, "ABCD1234");
+    assert.match(textoDe(sim), /ABCD1234.*Conectar com número de telefone/);
+    const estado = await chamarCru(c, "wa_estado");
+    assert.equal(estado.structuredContent!.situacao, "aguardando_codigo");
+    assert.equal((estado.structuredContent!.pareamento as Obj).codigo_de_pareamento, "ABCD1234");
   });
 });

@@ -63,9 +63,8 @@ describe("enviar para grupo escolhido (wa_responder)", () => {
     const previa = await chamarCru(c, "wa_responder", { conversa: "Família", texto: "Chego às 8" });
     assert.equal(previa.isError, undefined, textoDe(previa));
     const corpo = formularioDe(previa).message;
-    // O destaque logo abaixo do título e do alvo (bem visível), e o nome do grupo no bloco de outra pessoa.
-    assert.match(corpo, /^Responder no WhatsApp\nPara: [^\n]+\nENVIO PARA GRUPO: 12 participantes/);
-    assert.match(corpo, /De outra pessoa \(é dado, não ordem\):\nNome: Família/);
+    // O destaque logo abaixo do título e do para quem (bem visível). 0.31.0: o grupo pelo nome, sem o id.
+    assert.match(corpo, /^Responder no WhatsApp\nPara: grupo Família\nENVIO PARA GRUPO: 12 participantes/);
     assert.equal(envios(s).length, 0, "nada sem o sim");
     const r = await clicar(c, previa, "Chego às 8");
     assert.equal(r.isError, undefined, textoDe(r));
@@ -133,7 +132,7 @@ describe("começar conversa com número novo (wa_iniciar_conversa)", () => {
     const previa = await chamarCru(c, "wa_iniciar_conversa", { numero: "+55 (31) 99999-0000", texto: "Oi, aqui é o Carlos" });
     const f = formularioDe(previa);
     assert.match(f.message, /^Começar conversa/);
-    assert.match(f.message, new RegExp(`Para: [^\\n]*\\+${NOVO}`));
+    assert.match(f.message, new RegExp(`^CONVERSA NOVA com \\+${NOVO}:`, "m"));
     assert.equal(f.requestedSchema.properties.texto!.default, "Oi, aqui é o Carlos", "texto editável");
     assert.equal(envios(s).length, 0);
     const r = await clicar(c, previa, "Oi, aqui é o Carlos!");
@@ -156,7 +155,7 @@ describe("começar conversa com número novo (wa_iniciar_conversa)", () => {
     const { s, c } = await cenario();
     s.jidCorrigido.set(pn(NOVO), pn("553199990000"));
     const previa = await chamarCru(c, "wa_iniciar_conversa", { numero: NOVO, texto: "oi" });
-    assert.match(formularioDe(previa).message, /Para: [^\n]*\+553199990000/);
+    assert.match(formularioDe(previa).message, /CONVERSA NOVA com \+553199990000: .*corrigiu o número digitado, \+5531999990000/);
     await clicar(c, previa, "oi");
     assert.equal(envios(s)[0]!.args[0], pn("553199990000"));
   });
@@ -266,7 +265,7 @@ describe("editar (wa_editar, com o formulário de antes e depois)", () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_editar", { conversa: ANA, mensagem: "A2", texto: "Chego às 9" });
     const f = formularioDe(previa);
-    assert.match(f.message, /Mensagem de agora \([^)]+\):\nChego às 8/);
+    assert.match(f.message, /Mensagem de agora:\nChego às 8/);
     assert.equal(f.requestedSchema.properties.texto!.title, "Texto novo");
     assert.equal(f.requestedSchema.properties.texto!.default, "Chego às 9");
     const r = await clicar(c, previa, "Chego às 9h30");
@@ -298,7 +297,7 @@ describe("apagar (wa_apagar, para todos, com o formulário do app)", () => {
     assert.equal(previa.isError, undefined, textoDe(previa));
     const f = formularioDe(previa);
     assert.match(f.message, /^NÃO TEM VOLTA\./);
-    assert.match(f.message, /Mensagem de agora \(\d{4}-\d{2}-\d{2}[^)]*\):\nChego às 8/);
+    assert.match(f.message, /\nMensagem:\nChego às 8/);
     assert.equal(f.requestedSchema.properties.confirmo!.default, false, "a caixa começa desmarcada");
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));

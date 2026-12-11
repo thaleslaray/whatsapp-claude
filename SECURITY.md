@@ -6,14 +6,14 @@
 
 Diga o que acontece, como reproduzir e qual versão você usa. A versão aparece na tela de extensões do Claude Desktop.
 
-**Nunca mande conversa, print de conversa, QR de pareamento, chave ou dado de outra pessoa.** Se você acha que a sessão do WhatsApp vazou, peça "desconectar o WhatsApp" e, no celular, remova o aparelho em **WhatsApp > Configurações > Aparelhos conectados**.
+**Nunca mande conversa, print de conversa, código de pareamento, chave ou dado de outra pessoa.** Se você acha que a sessão do WhatsApp vazou, peça "desconectar o WhatsApp" e, no celular, remova o aparelho em **WhatsApp > Configurações > Aparelhos conectados**.
 
 ## O que conta como falha
 
-- O Claude enviar, editar, apagar, começar conversa ou ligar o envio sem o sim do dono no formulário do app (desde a 0.27.0; no pareamento, sem o clique no cartão).
+- O Claude enviar, editar, apagar, começar conversa ou ligar o envio sem o sim do dono no formulário do app (desde a 0.27.0), ou parear sem o sim do dono no formulário (desde a 0.31.0).
 - O Claude ler grupo que você não escolheu, ou conversa da lista "nunca ler".
 - Ampliar o que o Claude lê (escolher grupo, tirar alguém da lista "nunca ler") sem o seu sim no formulário.
-- Mensagem, conversa, QR, chave ou sessão aparecerem em log, arquivo sem cifra fora de `Downloads/WhatsApp Claude`, endereço ou mensagem de erro.
+- Mensagem, conversa, código de pareamento, chave ou sessão aparecerem em log, arquivo sem cifra fora de `Downloads/WhatsApp Claude`, endereço ou mensagem de erro.
 - Texto de terceiro (mensagem, nome, nome de grupo, nome de arquivo, texto dentro de foto) conseguir dar ordem ao Claude.
 - Enviar arquivo de fora das pastas permitidas, ou arquivo de segredo (chave, `.env`, credencial, dado de navegador).
 - Outro programa ou outra sessão conseguir usar o canal local entre as cópias da extensão sem conhecer a chave.

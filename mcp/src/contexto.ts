@@ -4,7 +4,8 @@
 // Dono da conexão x leitor: só o processo que pega o lock (lock.ts) abre o socket. Os outros leem o banco
 // e tentam pegar o lock de novo a cada 30 s (o dono pode ter fechado).
 // Sem sessão pareada, nem o dono conecta: `wa_estado` diz "não pareado". O pareamento só começa com o clique no
-// cartão do wa_parear (`iniciarPareamento`). Os pedidos de confirmação (cartões) vivem aqui, só em memória.
+// sim do dono no formulário do wa_parear (`iniciarPareamento`, 0.31.0: só por código). Os pedidos de confirmação
+// (formulários) vivem aqui, só em memória.
 //
 // Cofre que não abre na partida (Keychain trancado no Mac; PowerShell bloqueado ou lento no Windows): o dono do lock
 // tenta ligar de novo sozinho, com espera crescente até 60 s, e as ferramentas dizem que o cofre não abriu (e por quê),
@@ -19,10 +20,11 @@
 // 0.7.3: a caixa-preta (caixa-preta.ts) fica aqui: o papel (definido e trocado), o repasse que falhou (com o tipo da
 // falha) e as etapas pesadas do motor nativo e do modelo. Só observa: nada do que ela faz muda o resultado.
 
-import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { pastaDeDownloadsPadrao } from "./midia.ts";
+import { pareamentoEmAndamento } from "./pareamento.ts";
 import { apagarCanaisOrfaos, chamarPeloCanal, chaveDoCanal, enderecoDoCanal, ErroDoCanal, ServidorDoCanal, type PedidoDoCanal, type RetornoDoFormulario } from "./canal.ts";
 import type { Cofre } from "./cofre.ts";
 import { soLeitor, tokenDoTurno, type Config } from "./config.ts";
@@ -50,7 +52,7 @@ import { fileURLToPath } from "node:url";
 import { FERRAMENTAS_DA_FICHA, FERRAMENTAS_DO_TURNO, limparPastasDeTurnosAntigas, MotorDoTurno, type OpcoesDoNode, type PedidoDeTurno, dividirMensagem, TETO_DE_MENSAGENS_POR_DIA, TETO_DE_MENSAGENS_POR_TURNO } from "./robo.ts";
 import { definirGuardaDeAusencia, registrarSinalDoDono, RelogioDeAgendas, type OpcoesDasAgendas } from "./agendas-do-robo.ts";
 import { VigiaDeAvisos, type OpcoesDosAvisos } from "./avisos-do-robo.ts";
-import { PorteiroDoDono, type OpcoesDaConversa } from "./conversa-comigo.ts";
+import { EntradaDoDono, type OpcoesDaConversa } from "./conversa-comigo.ts";
 import { Atendente, ErroDeEnvioDescartado, esperaProporcionalMs, restamPoucasRespostas } from "./atendente.ts";
 import { SalaDePedidos } from "./sala.ts";
 import { LeitorDeGrupos } from "./leitor.ts";
@@ -87,8 +89,8 @@ export interface OpcoesContexto {
   esperaDigitandoMs?: () => number;
   /** Testes: relógio dos pedidos. */
   agora?: () => number;
-  /** Quanto o wa_confirmar do pareamento espera o primeiro QR (padrão 20 s; os testes encurtam). */
-  esperaDoQrMs?: number;
+  /** Quanto o sim do wa_parear espera o código de pareamento (padrão 20 s; os testes encurtam). */
+  esperaDoCodigoMs?: number;
   /** Quanto o wa_buscar_historico espera a resposta do celular (padrão 20 s; os testes encurtam). */
   esperaDoHistoricoMs?: number;
   /** 0.7.0, parte 2: onde o wa_abrir_midia grava (padrão: Downloads/WhatsApp Claude na casa). Os testes trocam. */
@@ -123,7 +125,7 @@ export interface OpcoesContexto {
   /** 0.22.0: o motor do turno do robô (prazo, fila e como o Claude Code sobe o servidor). Os testes encurtam o prazo e trocam o comando. */
   /** 0.23.0, ticket 03: o espaçamento dos envios a terceiros (intervalo mínimo entre dois envios e como esperar). Os testes usam relógio falso. */
   envioALeads?: { intervaloMs?: number; esperar?: (ms: number) => Promise<void> };
-  robo?: { prazoMs?: number; prazoDaAgendaMs?: number; prazoDaConversaMs?: number; temporizador?: Pick<Temporizador, "setTimeout" | "clearTimeout">; prazoDoLeitorDoDonoMs?: number; maximoNaFila?: number; maximoDeTerceiros?: number; gracaDoExitMs?: number; servidorMcp?: { command: string; args: string[] }; programaAtual?: OpcoesDoNode; ganchoDoPorteiro?: { command: string; args: string[] }; conversa?: OpcoesDaConversa; agendas?: OpcoesDasAgendas & { temporizador?: Pick<Temporizador, "setTimeout" | "clearTimeout"> }; avisos?: OpcoesDosAvisos & { temporizador?: Pick<Temporizador, "setTimeout" | "clearTimeout"> } };
+  robo?: { prazoMs?: number; prazoDaAgendaMs?: number; prazoDaConversaMs?: number; temporizador?: Pick<Temporizador, "setTimeout" | "clearTimeout">; prazoDoLeitorDoDonoMs?: number; maximoNaFila?: number; maximoDeTerceiros?: number; gracaDoExitMs?: number; servidorMcp?: { command: string; args: string[] }; programaAtual?: OpcoesDoNode; conversa?: OpcoesDaConversa; agendas?: OpcoesDasAgendas & { temporizador?: Pick<Temporizador, "setTimeout" | "clearTimeout"> }; avisos?: OpcoesDosAvisos & { temporizador?: Pick<Temporizador, "setTimeout" | "clearTimeout"> } };
 }
 
 /** 0.24.0, ticket 02: o aviso ao dono que tinha o robô ligado antes da 0.24.0. */
@@ -133,8 +135,8 @@ export const FRASE_DO_ACESSO_TOTAL =
 /** Quanto o wa_transcrever espera o texto antes de responder "em andamento". */
 export const ESPERA_DA_TRANSCRICAO_MS = 20_000;
 
-/** Quanto o wa_confirmar do pareamento espera o primeiro QR antes de devolver o cartão "gerando o QR". */
-export const ESPERA_DO_PRIMEIRO_QR_MS = 20_000;
+/** 0.31.0: quanto o sim do wa_parear espera o código de pareamento chegar antes de responder "ainda não chegou". */
+export const ESPERA_DO_CODIGO_MS = 20_000;
 /** Quanto o wa_buscar_historico espera a resposta do celular. */
 export const ESPERA_DO_HISTORICO_MS = 20_000;
 /** 0.15.0: quanto o pedido da agenda (manual ou automático) espera os contatos chegarem do celular. */
@@ -150,9 +152,8 @@ export class ErroDePapel extends Error {
 /** A frase do leitor quando o canal do dono não responde (0.6.0). Nada foi executado. */
 export const FRASE_DO_LEITOR = "A conexão está com outra sessão do Claude e não consegui falar com ela agora; tente de novo em instantes.";
 
-/** Como a chamada chegou ao manipulador: o cliente MCP mostra cartões (o do pareamento)? Veio pelo canal de um leitor? */
+/** Como a chamada chegou ao manipulador: veio pelo canal de um leitor? O cliente declarou formulário, tarefas? */
 export interface Chamada {
-  temTela: boolean;
   viaCanal: boolean;
   /** 0.27.0: o cliente MCP (o da cópia leitora, se veio pelo canal) declarou formulário (elicitation, modo form). */
   temFormulario?: boolean;
@@ -206,7 +207,7 @@ export class Contexto {
   readonly lock: LockDeConexao;
   readonly pedidos: Pedidos;
   readonly agora: () => number;
-  readonly esperaDoQrMs: number;
+  readonly esperaDoCodigoMs: number;
   readonly esperaDoHistoricoMs: number;
   /** Onde o wa_abrir_midia grava os arquivos abertos (sem cifra, a pedido do dono). */
   readonly pastaDeDownloads: string;
@@ -224,7 +225,7 @@ export class Contexto {
   /** 0.22.0: o motor do turno do robô (Claude Code não interativo, só na cópia dona). */
   readonly robo: MotorDoTurno;
   /** 0.22.0: decide quais mensagens ao vivo disparam um turno (só as do dono, na conversa dele com ele mesmo). */
-  readonly porteiro: PorteiroDoDono;
+  readonly entradaDoDono: EntradaDoDono;
   /** 0.23.0: o atendente em rascunho (mensagem de lead em conversa marcada → rascunho ao dono → "1" envia). */
   readonly atendente: Atendente;
   /** 0.23.0, ticket 04: a sala de pedidos (grupo escolhido, só pessoa autorizada que chama o robô, responde no grupo). */
@@ -241,9 +242,6 @@ export class Contexto {
   readonly turnosDaConversa = new Set<Promise<void>>();
   /** 0.24.0, ticket 03: ids das falas do robô da conversa (para o "1" saber se o robô falou depois do rascunho). */
   readonly #falasDoRobo = new Set<string>();
-  /** 0.25.0, ticket 04: os ids da última fala do robô ao dono (a mensagem mais recente que o modelo mandou) e, se ela é a pergunta do porteiro, os mesmos ids. */
-  #ultimaFala: readonly string[] | undefined;
-  #perguntaDoPorteiro: readonly string[] | undefined;
   /** 0.25.1, ticket 05: a última mensagem do robô ao dono entre as falas (resposta do modelo) e as que mostram rascunho (ou a lista deles). */
   #ultimaDoRobo: { ids: readonly string[]; rascunho: boolean } | undefined;
   /** Endereço do canal deste processo (socket Unix ou named pipe, com parte aleatória a cada partida). */
@@ -281,6 +279,8 @@ export class Contexto {
   readonly #intervalo: number;
   #nucleo: Promise<Nucleo> | undefined;
   #transporte: Transporte | null = null;
+  /** 0.31.0, ticket 04: o número do último pareamento começado (só dígitos), para o sim de um segundo formulário. */
+  #numeroDoPareamento: string | undefined;
   #retentativa: ReturnType<typeof setInterval> | undefined;
   #encerrado = false;
   /** A frase de por que o último #ligar falhou (o cofre não abriu), já limpa. */
@@ -293,8 +293,6 @@ export class Contexto {
   #religar: unknown;
   /** PID do dono quando este processo é leitor. */
   pidDoDono: number | undefined;
-  /** 0.11.0: que endereço do cartão o cliente de cada sessão MCP já leu (diagnóstico do cartão; só na memória). */
-  readonly #telasLidas = new WeakMap<McpServer, Set<"com_versao" | "fixo">>();
 
   constructor(opcoes: OpcoesContexto) {
     this.config = opcoes.config;
@@ -307,7 +305,7 @@ export class Contexto {
       ...(opcoes.inicioDe ? { inicioDe: opcoes.inicioDe } : {}),
     });
     this.agora = opcoes.agora ?? Date.now;
-    this.esperaDoQrMs = opcoes.esperaDoQrMs ?? ESPERA_DO_PRIMEIRO_QR_MS;
+    this.esperaDoCodigoMs = opcoes.esperaDoCodigoMs ?? ESPERA_DO_CODIGO_MS;
     this.esperaDoHistoricoMs = opcoes.esperaDoHistoricoMs ?? ESPERA_DO_HISTORICO_MS;
     this.esperaDosContatosMs = opcoes.esperaDosContatosMs ?? ESPERA_DOS_CONTATOS_MS;
     this.casa = opcoes.casa ?? homedir();
@@ -352,14 +350,12 @@ export class Contexto {
       },
       sessaoDoRobo: async () => (await this.nucleo()).banco.sessaoDoRobo(),
       guardarSessaoDoRobo: async (sessao) => (await this.nucleo()).banco.definirSessaoDoRobo(sessao),
-      marcarSessaoDoRobo: async (id, origens) => (await this.nucleo()).banco.marcarSessaoDoRobo(id, origens),
       ...(opcoes.robo?.maximoNaFila !== undefined ? { maximoNaFila: opcoes.robo.maximoNaFila } : {}),
       ...(opcoes.robo?.maximoDeTerceiros !== undefined ? { maximoDeTerceiros: opcoes.robo.maximoDeTerceiros } : {}),
       ...(opcoes.robo?.prazoDoLeitorDoDonoMs !== undefined ? { prazoDoLeitorDoDonoMs: opcoes.robo.prazoDoLeitorDoDonoMs } : {}),
       ...(opcoes.robo?.gracaDoExitMs !== undefined ? { gracaDoExitMs: opcoes.robo.gracaDoExitMs } : {}),
       ...(opcoes.robo?.servidorMcp ? { servidorMcp: opcoes.robo.servidorMcp } : {}),
       ...(opcoes.robo?.programaAtual ? { programaAtual: opcoes.robo.programaAtual } : {}),
-      ...(opcoes.robo?.ganchoDoPorteiro ? { ganchoDoPorteiro: opcoes.robo.ganchoDoPorteiro } : {}),
     });
     this.leitor = new LeitorDeGrupos({
       ehDono: () => this.lock.ehDono,
@@ -440,7 +436,7 @@ export class Contexto {
       registrar: (evento) => this.registro.gravar(evento),
       agora: this.agora,
     });
-    this.porteiro = new PorteiroDoDono({
+    this.entradaDoDono = new EntradaDoDono({
       ehDono: () => this.lock.ehDono,
       ligadoEm: async () => (await this.nucleo()).banco.roboLigadoEm(),
       filaCheia: () => this.robo.filaCheia,
@@ -456,27 +452,15 @@ export class Contexto {
       interromper: () => this.robo.interromper(),
       aoMensagemDoDono: () => this.robo.mensagemDoDono(),
       novaConversa: async () => {
-        this.#perguntaDoPorteiro = undefined;
         await this.robo.novaConversa();
       },
       ocupado: () => this.robo.rodando,
-      liberarPorteiro: (mensagens) => this.#liberarPorteiro(mensagens),
-      marcarPerguntaDoPorteiro: () => {
-        this.#perguntaDoPorteiro = this.#ultimaFala;
-      },
       aoSinalDoDono: () => void this.nucleo().then(({ banco }) => registrarSinalDoDono(banco, this.agora())).catch(() => undefined),
       aoNaoPerguntarMais: () => void this.nucleo().then(({ banco }) => definirGuardaDeAusencia(banco, false)).catch(() => undefined),
       listarRascunhos: async () => {
-        // 0.25.1, ticket 05: a mensagem não é a resposta à pergunta do porteiro (não libera o turno seguinte).
-        this.#perguntaDoPorteiro = undefined;
         await this.atendente.listarRascunhos();
       },
-      aprovarRascunho: async (m) => {
-        const tratou = await this.atendente.aprovar(m);
-        // 0.25.0, ticket 04: a mensagem foi a um rascunho: não responde mais à pergunta do porteiro.
-        if (tratou) this.#perguntaDoPorteiro = undefined;
-        return tratou;
-      },
+      aprovarRascunho: (m) => this.atendente.aprovar(m),
       ...(opcoes.robo?.conversa ? { opcoes: opcoes.robo.conversa } : {}),
     });
     const { temporizador: temporizadorDasAgendas, ...opcoesDasAgendas } = opcoes.robo?.agendas ?? {};
@@ -501,7 +485,7 @@ export class Contexto {
       config: () => ({ silencio: this.config.horasDeSilencio, limite: this.config.limiteDeAvisos, horasParaCobrar: this.config.horasParaCobrar }),
       leitor: this.leitor,
       fichas: this.fichas,
-      // Direto no motor: aviso não passa pelo porteiro e por isso não conta no freio da conversa.
+      // Direto no motor: aviso não passa pela entrada da conversa e por isso não conta no freio da conversa.
       rodar: (pedido) => this.robo.rodar(pedido),
       enviarAoDono: (texto) => this.enviarAoDono(texto),
       registrar: (evento) => this.registro.gravar(evento),
@@ -539,23 +523,16 @@ export class Contexto {
     this.esperaDaTranscricaoMs = opcoes.esperaDaTranscricaoMs ?? ESPERA_DA_TRANSCRICAO_MS;
   }
 
-  /** 0.11.0: o cliente desta sessão leu o HTML do cartão (resources/read de um dos dois endereços). */
-  telaLida(server: McpServer, uri: string): void {
-    const lidas = this.#telasLidas.get(server) ?? new Set();
-    lidas.add(uri.endsWith("/confirmar.html") ? "fixo" : "com_versao");
-    this.#telasLidas.set(server, lidas);
-  }
-
   /**
-   * 0.11.0: o cartão apareceu como texto cru (JSON) três vezes no uso real, com causa desconhecida (ver FICHA.md). Cada
-   * resposta de ferramenta de cartão deixa na caixa-preta um evento SEM conteúdo: ferramenta, por onde veio (direto, o
-   * leitor que repassou ao dono, ou o dono atendendo pelo canal), se o cliente declarou tela, a forma da resposta, se o
-   * `_meta` foi junto, se o cliente desta sessão já tinha lido o HTML do cartão (e qual endereço) e o tamanho. Na
-   * próxima vez que o cartão não aparecer, a linha da hora diz o que era diferente.
+   * 0.11.0: cada resposta de uma ação com confirmação deixa na caixa-preta um evento SEM conteúdo: ferramenta, por onde
+   * veio (direto, o leitor que repassou ao dono, ou o dono atendendo pelo canal), a forma da resposta e o tamanho.
+   * 0.31.0, ticket 01: a tela saiu do produto; o evento guarda o nome de antes (`cartao_respondido`, para os registros
+   * antigos e novos se lerem juntos), sem os campos da tela (se o cliente declarou tela, se leu o HTML do cartão e qual
+   * endereço, se o `_meta` foi junto).
    */
-  diagnosticoDoCartao(d: { ferramenta: string; resultado: CallToolResult; temTela: boolean; viaCanal: boolean; repassado: boolean; server: McpServer | undefined }): void {
+  diagnosticoDoCartao(d: { ferramenta: string; resultado: CallToolResult; viaCanal: boolean; repassado: boolean }): void {
     try {
-      const r = d.resultado as CallToolResult & { _meta?: Record<string, unknown> };
+      const r = d.resultado;
       const sc = r.structuredContent as Record<string, unknown> | undefined;
       // 0.27.0: "formulario" = o `input_required` que abre o formulário do app; "formulario_respondido" = a volta dele.
       const forma = (r as { resultType?: unknown }).resultType === "input_required"
@@ -564,21 +541,11 @@ export class Contexto {
         ? typeof sc?.erro === "string" && sc.erro.startsWith("Bloqueado") ? "bloqueado" : "erro"
         : sc?.confirmacao === "formulario" || sc?.estado === "recusado" || sc?.estado === "fechado" || sc?.estado === "nada_marcado"
           ? "formulario_respondido"
-        : r._meta?.previa !== undefined && typeof sc?.pedido === "string"
-          ? "previa"
-          : r._meta !== undefined
-            ? "cartao_sem_previa"
-            : "sem_meta";
-      const lidas = d.server ? this.#telasLidas.get(d.server) : undefined;
+          : "outra";
       this.caixaPreta.registrar("cartao_respondido", {
         ferramenta: /^wa_[a-z_]{1,40}$/.test(d.ferramenta) ? d.ferramenta : "wa_outra",
         via: d.viaCanal ? "pelo_canal" : d.repassado ? "repassado_ao_dono" : "direto",
-        com_tela: d.temTela,
         forma,
-        meta_na_resposta: r._meta !== undefined,
-        // Quem atende pelo canal não fala com o cliente: não sabe o que ele leu.
-        tela_lida_nesta_sessao: d.viaCanal ? null : (lidas?.size ?? 0) > 0,
-        endereco_lido: d.viaCanal || !lidas || lidas.size === 0 ? null : lidas.size === 2 ? "os_dois" : [...lidas][0],
         tamanho: JSON.stringify(r).length,
       });
     } catch {
@@ -653,7 +620,7 @@ export class Contexto {
    * Leitor: repassa a chamada ao dono e devolve o resultado dele como veio. null = o canal não respondeu (lock sem
    * `canal`, dono saindo, chave diferente, tempo): quem chamou decide (leitura local ou FRASE_DO_LEITOR).
    */
-  async repassar(ferramenta: string, argumentos: unknown, temTela: boolean, extra: { temFormulario?: boolean; formulario?: RetornoDoFormulario; pedeTarefa?: boolean } = {}): Promise<CallToolResult | null> {
+  async repassar(ferramenta: string, argumentos: unknown, extra: { temFormulario?: boolean; formulario?: RetornoDoFormulario; pedeTarefa?: boolean } = {}): Promise<CallToolResult | null> {
     const endereco = this.lock.canalDoDono();
     if (!endereco) {
       this.caixaPreta.repasseFalhou(ferramenta, "canal_ausente");
@@ -661,11 +628,10 @@ export class Contexto {
     }
     try {
       // 0.27.0: vão junto a capacidade de formulário do cliente DESTA cópia e, na volta de um formulário, a resposta e o
-      // `requestState` (o pedido do formulário vive no dono, como o do cartão do pareamento).
+      // `requestState` (o pedido do formulário vive no dono).
       const pedido = {
         ferramenta,
         argumentos,
-        temTela,
         ...(extra.temFormulario ? { temFormulario: true } : {}),
         ...(extra.formulario ? { formulario: extra.formulario } : {}),
         // 0.27.0, ticket 05: o cliente DESTA cópia declarou tarefas: a tarefa é criada e vive no dono.
@@ -689,7 +655,7 @@ export class Contexto {
     const endereco = this.lock.canalDoDono();
     if (!endereco) return null;
     try {
-      const r = await chamarPeloCanal({ endereco, chave: await this.#chave(), pedido: { ferramenta: metodo, argumentos: {}, temTela: false, tarefa: { metodo, taskId } } });
+      const r = await chamarPeloCanal({ endereco, chave: await this.#chave(), pedido: { ferramenta: metodo, argumentos: {}, tarefa: { metodo, taskId } } });
       const sc = r.structuredContent as { tarefa?: ConsultaDaTarefa | null } | undefined;
       if (!sc || !("tarefa" in sc)) return null;
       return sc.tarefa ?? "desconhecida";
@@ -712,7 +678,6 @@ export class Contexto {
     }
     this.registro.gravar({ evento: "chamada_pelo_canal", ferramenta: pedido.ferramenta });
     return ferramenta.executar(pedido.argumentos, {
-      temTela: pedido.temTela,
       viaCanal: true,
       ...(pedido.temFormulario ? { temFormulario: true } : {}),
       ...(pedido.formulario ? { formulario: pedido.formulario } : {}),
@@ -891,10 +856,10 @@ export class Contexto {
         return this.agendaAutomatica.aoAbrir(aposPareamento);
       },
       aoTerminarHistoricoInicial: () => this.agendaAutomatica.aoTerminarHistoricoInicial(),
-      // 0.22.0: a mensagem ao vivo chega ao porteiro do robô (conversa comigo mesmo), depois de gravada.
+      // 0.22.0: a mensagem ao vivo chega à entrada do robô (conversa comigo mesmo), depois de gravada.
       aoReceberMensagem: (m) => {
-        // O dono na conversa comigo mesmo (porteiro) e, 0.23.0, outra pessoa numa conversa marcada para atender (atendente).
-        for (const turno of [this.porteiro.ver(m), this.atendente.ver(m), this.sala.ver(m)]) {
+        // O dono na conversa comigo mesmo (entrada) e, 0.23.0, outra pessoa numa conversa marcada para atender (atendente).
+        for (const turno of [this.entradaDoDono.ver(m), this.atendente.ver(m), this.sala.ver(m)]) {
           if (!turno) continue;
           const seguido = turno.finally(() => this.turnosDaConversa.delete(seguido));
           this.turnosDaConversa.add(seguido);
@@ -1042,24 +1007,8 @@ export class Contexto {
     // 0.25.1, ticket 05: a última mensagem do robô para o "1" sem citação: fala do modelo ou rascunho mostrado (os avisos do servidor não contam).
     if (opcoes.doModelo || opcoes.fala || opcoes.rascunho) this.#ultimaDoRobo = { ids: [...ids], rascunho: opcoes.rascunho === true };
     if (!opcoes.doModelo && !opcoes.fala) return;
-    this.#ultimaFala = [...ids];
     for (const id of ids) this.#falasDoRobo.add(id);
     while (this.#falasDoRobo.size > 500) this.#falasDoRobo.delete(this.#falasDoRobo.values().next().value!);
-  }
-
-  /**
-   * 0.25.0, ticket 04: o turno que vai abrir é a resposta à pergunta do porteiro? Sim quando é uma mensagem só, "1" ou "sim", sem citação
-   * ou citando a própria pergunta, e a pergunta ainda é a última fala do robô (se ele falou depois, o "1" é resposta a outra coisa).
-   * Consome a pergunta sempre (a próxima mensagem já não é a resposta dela). Só na memória: depois de reiniciar, o "1" não libera, e o
-   * robô pergunta de novo.
-   */
-  #liberarPorteiro(mensagens: ReadonlyArray<{ texto: string; citacao_id?: string }>): boolean {
-    const pergunta = this.#perguntaDoPorteiro;
-    this.#perguntaDoPorteiro = undefined;
-    if (!pergunta || pergunta !== this.#ultimaFala || mensagens.length !== 1) return false;
-    const m = mensagens[0]!;
-    if (!/^\s*(1|sim)\s*[.!]?\s*$/i.test(m.texto)) return false;
-    return m.citacao_id === undefined || pergunta.includes(m.citacao_id);
   }
 
   /**
@@ -1170,29 +1119,38 @@ export class Contexto {
   }
 
   /**
-   * Começa o pareamento (só depois do clique no cartão do wa_parear). Sem sessão pareada, sempre com credenciais novas:
-   * um transporte novo (o anterior pode ter parado por pareamento vencido ou logout) e a sessão incompleta apagada.
-   * Se já há um pareamento em andamento, só devolve o estado dele.
+   * Começa o pareamento (só depois do sim do dono no formulário do wa_parear). Sem sessão pareada, sempre com
+   * credenciais novas: um transporte novo (o anterior pode ter parado por pareamento vencido ou logout) e a sessão
+   * incompleta apagada. Se já há um pareamento em andamento, só devolve o estado dele.
+   * 0.31.0, ticket 01: só por código, então o número (só dígitos, com DDI e DDD) é obrigatório.
    */
-  async iniciarPareamento(opcoes: { numero?: string } = {}): Promise<EstadoDaConexao> {
+  async iniciarPareamento(opcoes: { numero: string }): Promise<EstadoDaConexao> {
     if (this.#encerrado) throw new Error("O servidor está fechando.");
     this.exigirDono();
     const { sessao } = await this.nucleo();
     if (await sessao.pareada()) throw new Error("O WhatsApp já está pareado neste computador. Para trocar de número, use wa_desconectar antes.");
     const atual = this.#transporte?.estado();
-    if (atual?.pareando && ["conectando", "aguardando_qr", "aguardando_codigo", "reconectando"].includes(atual.situacao)) return atual;
+    if (pareamentoEmAndamento(atual)) {
+      // 0.31.0, ticket 04 (revisão): dois formulários abertos ao mesmo tempo. O sim do segundo, com outro número, não pode
+      // devolver o código do primeiro como se fosse dele (o código só vale no celular do número pedido).
+      if (this.#numeroDoPareamento !== undefined && this.#numeroDoPareamento !== opcoes.numero) {
+        throw new Error("Já há um pareamento em andamento para outro número. Espere ele vencer (5 minutos) e peça de novo. Nada novo foi conectado.");
+      }
+      return atual!;
+    }
     await this.#transporte?.fechar();
     await sessao.limpar();
     this.#transporte = await this.#novoTransporte();
-    await this.#transporte.iniciar({ parear: true, ...(opcoes.numero ? { numero: opcoes.numero } : {}) });
+    this.#numeroDoPareamento = opcoes.numero;
+    await this.#transporte.iniciar({ parear: true, numero: opcoes.numero });
     return this.#transporte.estado();
   }
 
   /**
-   * Espera o pareamento em andamento chegar ao primeiro QR (ou terminar), até `limiteMs`. Só olha: nunca começa um
+   * Espera o pareamento em andamento chegar ao código (ou terminar), até `limiteMs`. Só olha: nunca começa um
    * pareamento. Relógio de verdade (não o temporizador do transporte): é o tempo que o modelo fica esperando.
    */
-  async esperarQr(limiteMs: number = this.esperaDoQrMs): Promise<EstadoDaConexao | undefined> {
+  async esperarCodigo(limiteMs: number = this.esperaDoCodigoMs): Promise<EstadoDaConexao | undefined> {
     const fim = Date.now() + limiteMs;
     for (;;) {
       const e = this.#transporte?.estado();

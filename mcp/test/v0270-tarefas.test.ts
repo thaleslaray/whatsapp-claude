@@ -509,7 +509,7 @@ describe("tarefas pela cópia leitora", () => {
     const endereco = (JSON.parse(readFileSync(join(dono.config.dirDados, "conexao.lock"), "utf8")) as { canal: string }).canal;
     const chave = chaveDoCanal(Buffer.from(CHAVE_TESTE, "hex"));
     for (const tarefa of [{ metodo: "tasks/list", taskId: "x" }, { metodo: "tasks/get", taskId: "x".repeat(101) }]) {
-      const r = await chamarPeloCanal({ endereco, chave, pedido: { ferramenta: "tasks/get", argumentos: {}, temTela: false, tarefa: tarefa as never } });
+      const r = await chamarPeloCanal({ endereco, chave, pedido: { ferramenta: "tasks/get", argumentos: {}, tarefa: tarefa as never } });
       assert.equal(r.isError, true, JSON.stringify(r));
       assert.match(JSON.stringify(r.structuredContent), /Ferramenta desconhecida/);
     }

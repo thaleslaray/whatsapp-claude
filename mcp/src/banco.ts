@@ -80,7 +80,6 @@ import { agendasProntas, type DadosDasAgendas } from "./agendas-do-robo.ts";
 import { avisosVazios, type DadosDosAvisos } from "./avisos-do-robo.ts";
 import { atendenteVazio, type DadosDoAtendente } from "./atendente.ts";
 import { MAXIMO_DE_EVENTOS_POR_CONVERSA, type AlertaDaConta, type EnqueteGuardada, type EventoGuardado, type LeituraGuardada, type ReacaoGuardada } from "./eventos.ts";
-import type { OrigemDeFora } from "./porteiro-de-fora.ts";
 import type { DestinoDaMensagem } from "./destino.ts";
 import { apagarTranscricaoDaSessao } from "./transcricao-da-sessao.ts";
 import { apagarArquivo, apagarPasta, comTravaDeArquivo, garantirPasta, gravarAtomico, lerOuNulo, listar, marcaDoArquivo, nomeDoArquivo, unir } from "./pasta.ts";
@@ -240,18 +239,7 @@ export interface SessaoDoRobo {
   pasta: string;
   /** Quando (ms) foi a última mensagem do dono: passou de 12 h, a próxima começa sessão nova. */
   ultima_do_dono_em: number;
-  /**
-   * 0.25.0, ticket 04: a sessão já leu conteúdo de fora (só os tipos: leitor, web, conector). Com isto, todo turno da conversa nesta
-   * sessão começa com o porteiro aceso, até "nova conversa" ou a troca de sessão. Só cresce dentro da mesma sessão; some com ela.
-   */
-  leu_de_fora?: OrigemDeFora[];
 }
-
-/** 0.25.0, ticket 04: junta as marcas de conteúdo de fora (sem repetir; undefined quando não há nenhuma). */
-const juntarMarcas = (a: readonly OrigemDeFora[] | undefined, b: readonly OrigemDeFora[] | undefined): OrigemDeFora[] | undefined => {
-  const todas = [...new Set([...(a ?? []), ...(b ?? [])])];
-  return todas.length > 0 ? todas : undefined;
-};
 
 /** 0.22.0: o que o estado mostra do último turno do robô. */
 export interface UltimoTurno {
@@ -798,8 +786,8 @@ export class Banco {
   }
 
   /**
-   * Guarda (ou, com undefined, apaga) a sessão contínua da conversa comigo mesmo. 0.25.0, ticket 04: na MESMA sessão (mesmo id), a marca
-   * de conteúdo de fora nunca some (quem atualiza só a hora não apaga a marca que o fim de um turno acabou de gravar).
+   * Guarda (ou, com undefined, apaga) a sessão contínua da conversa comigo mesmo. 0.30.4: grava só os três campos; a marca antiga de
+   * "leu conteúdo de fora" (0.25.0 a 0.30.3), se ainda estiver guardada, some na próxima gravação.
    */
   definirSessaoDoRobo(sessao: SessaoDoRobo | undefined): void {
     this.#mudar(() => {
@@ -808,26 +796,8 @@ export class Banco {
         if (c.sessao_do_robo === undefined) return;
         delete c.sessao_do_robo;
       } else {
-        const marca = c.sessao_do_robo?.id === sessao.id ? juntarMarcas(c.sessao_do_robo.leu_de_fora, sessao.leu_de_fora) : juntarMarcas(sessao.leu_de_fora, undefined);
-        const { leu_de_fora: _, ...resto } = sessao;
-        c.sessao_do_robo = { ...resto, ...(marca ? { leu_de_fora: marca } : {}) };
+        c.sessao_do_robo = { id: sessao.id, pasta: sessao.pasta, ultima_do_dono_em: sessao.ultima_do_dono_em };
       }
-      this.#gravarConfig(c);
-    });
-  }
-
-  /**
-   * 0.25.0, ticket 04: a sessão `id` leu conteúdo de fora destes tipos (ao fim de um turno da conversa). Só marca se `id` ainda é a sessão
-   * guardada: o turno que acaba depois de "nova conversa" (ou de a sessão trocar) não ressuscita a sessão velha.
-   */
-  marcarSessaoDoRobo(id: string, origens: readonly OrigemDeFora[]): void {
-    this.#mudar(() => {
-      const c = structuredClone(this.config());
-      const atual = c.sessao_do_robo;
-      if (!atual || atual.id !== id) return;
-      const marca = juntarMarcas(atual.leu_de_fora, origens);
-      if (!marca || (atual.leu_de_fora && marca.length === atual.leu_de_fora.length)) return;
-      c.sessao_do_robo = { ...atual, leu_de_fora: marca };
       this.#gravarConfig(c);
     });
   }

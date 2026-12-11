@@ -1,8 +1,8 @@
 // 0.26.0, ticket 04: grupos de insight × grupos de trabalho.
 // - wa_modo_do_grupo: o dono troca o modo de um grupo escolhido. Passar para "insight" (o robô faz MENOS no grupo) vale na hora, sem
 //   formulário, de onde vier. Passar para "trabalho" (o robô passa a tirar tarefas e propor respostas no grupo) AMPLIA o que o robô faz: no
-//   Claude Desktop, mostra o formulário e só vale com o sim; na conversa do dono com ele mesmo é pedido do próprio dono e vale direto,
-//   mas com o porteiro aceso (o turno leu conteúdo de fora) é barrado e pede o "1"; numa agenda (o dono não está por perto), recusa.
+//   Claude Desktop, mostra o formulário e só vale com o sim; na conversa do dono com ele mesmo é pedido do próprio dono e vale direto;
+//   numa agenda (o dono não está por perto), recusa.
 //   A troca fica com origem "dono" (o admin não a sobrescreve). Outros turnos não têm a ferramenta (e o servidor recusa pelo token).
 // - wa_novidades_dos_insights: leitura (do leitor do dono e do Claude Desktop): o que é novo nos grupos de insight desde a última marca
 //   de resumo (sem marca: as últimas 24 h). Guarda o que viu (a marca só anda quando o resumo for entregue).
@@ -100,12 +100,7 @@ export function registrarGrupos(server: McpServer, ctx: Contexto): void {
         return { grupo: publico, modo, origem_do_modo: "dono", antes: { modo: atual.modo, origem_do_modo: atual.origem } };
       };
       if (principal) {
-        if (ampliar) {
-          // 0.25.0: depois de ler conteúdo de fora, ampliar o que o robô faz é ação sem volta: o porteiro barra e pede o "1".
-          const barrada = ctx.robo.barrarNoPorteiro(token, "ampliar_grupo");
-          if (barrada) throw new Error(barrada);
-          if (principal === "agenda") throw new Error(MODO_NA_AGENDA_FRASE);
-        }
+        if (ampliar && principal === "agenda") throw new Error(MODO_NA_AGENDA_FRASE);
         return respostaJson({ ...aplicar(principal), para_o_claude: `Pronto: o grupo agora é de ${modo}. ${O_QUE_E[modo]} Conte ao dono em uma frase.` });
       }
       if (!ampliar) return respostaJson({ ...aplicar("desktop"), para_o_claude: `Pronto: o grupo agora é de ${modo}. ${O_QUE_E[modo]} Conte ao dono o que mudou.` });
@@ -113,12 +108,10 @@ export function registrarGrupos(server: McpServer, ctx: Contexto): void {
         tipo: "listas",
         titulo: 'Passar um grupo do WhatsApp para "trabalho"',
         alvo: "este computador",
-        detalhes: [
-          `Grupo ${id}`,
-          O_QUE_E.trabalho,
-          'Hoje ele é de insight. Para voltar a insight, é só pedir ao Claude (sem formulário).',
-        ],
-        conteudo_de_terceiros: { itens: [{ id, ...(publico.conteudo_de_terceiros ? publico.conteudo_de_terceiros : {}) }] },
+        // 0.31.0, ticket 03: o grupo pelo nome (sem o id); saiu o "como voltar a insight" (mecanismo).
+        para: { rotulo: "Grupo", grupo: true },
+        detalhes: [O_QUE_E.trabalho],
+        ...(publico.conteudo_de_terceiros ? { conteudo_de_terceiros: publico.conteudo_de_terceiros } : {}),
         botao: "Passar para trabalho",
       };
       return escrever(
@@ -137,7 +130,7 @@ export function registrarGrupos(server: McpServer, ctx: Contexto): void {
   );
 
   // 0.30.0, ticket 03: o papel do dono no grupo. Age direto, sem formulário, de onde vier (só muda o que a IA anota para o próprio dono);
-  // no principal, escrever com o porteiro aceso é barrado (o texto pode ter vindo de conteúdo de fora) e numa agenda nada muda.
+  // numa agenda nada muda.
   registrarEscritaDireta(
     server,
     FERRAMENTA_PAPEL_NO_GRUPO,
@@ -182,14 +175,7 @@ export function registrarGrupos(server: McpServer, ctx: Contexto): void {
       if (texto === atual) {
         return respostaJson({ grupo: publico, modo, papel_do_dono: atual ?? null, para_o_claude: atual === undefined ? "O grupo já está sem papel. Nada mudou." : "O papel já está assim. Nada mudou." });
       }
-      if (principal) {
-        if (principal === "agenda") throw new Error(PAPEL_NA_AGENDA_FRASE);
-        // Escrever ou trocar o texto depois de ler conteúdo de fora: o porteiro barra e pede o "1". Apagar só reduz o que é anotado.
-        if (texto !== undefined) {
-          const barrada = ctx.robo.barrarNoPorteiro(token, "papel_no_grupo");
-          if (barrada) throw new Error(barrada);
-        }
-      }
+      if (principal === "agenda") throw new Error(PAPEL_NA_AGENDA_FRASE);
       definirPapel(banco, jid, texto, ctx.agora());
       ctx.registro.gravar({ acao: FERRAMENTA_PAPEL_NO_GRUPO, conversa: id, tamanho: texto === undefined ? 0 : [...texto].length, antes: atual === undefined ? 0 : [...atual].length, via: principal ?? "desktop" });
       return respostaJson({

@@ -13,7 +13,6 @@ import { type Banco, normalizarTexto } from "../banco.ts";
 import type { Contexto } from "../contexto.ts";
 import { montarJeitoDaConversa } from "../jeito-da-conversa.ts";
 import { ehGrupo } from "../jid.ts";
-import { ROTULO_DA_ORIGEM } from "../porteiro-de-fora.ts";
 import { registrarEscritaDireta, respostaJson } from "../respostas.ts";
 import { ENVIO_DESLIGADO, resolverParaEscrever, validarTexto } from "./escrita.ts";
 
@@ -120,15 +119,11 @@ export function registrarPrincipal(server: McpServer, ctx: Contexto): void {
         return respostaJson({ rascunho_criado: false, jeito_do_dono: { dado_de_estilo: jeito }, para_o_claude: FRASE_DO_JEITO_ENTREGUE });
       }
       const nome = grupo ? `o grupo ${e.nome ?? banco.cacheDeGrupos()?.grupos[e.jid]?.nome ?? banco.nomeConhecido(e.jid) ?? "(grupo sem nome)"}` : (e.nome ?? banco.nomeConhecido(e.jid) ?? "essa pessoa");
-      // 0.25.0: o rascunho a terceiros não é barrado pelo porteiro (já precisa do "1"), mas diz se o turno leu conteúdo de fora.
-      const porteiro = ctx.robo.porteiroDoTurno(chamada.tokenDoTurno);
-      const veioDe = porteiro?.aceso ? porteiro.origens.map((o) => ROTULO_DA_ORIGEM[o]).join(", ") : undefined;
       const { id } = await ctx.atendente.propor({
         chave: e.jid,
         grupo,
         nome,
         texto,
-        ...(veioDe ? { veioDe } : {}),
         mostrar: async (t) => {
           // O texto mostrado ao dono conta como resposta do turno (e no teto de mensagens do robô ao dono).
           const r = await ctx.enviarAoDono(t, { doModelo: true, rascunho: true });

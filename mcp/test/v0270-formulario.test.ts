@@ -73,11 +73,9 @@ describe("formulário no lugar do cartão: wa_responder", () => {
     assert.deepEqual(Object.keys(f.requestedSchema.properties), ["texto"]);
     assert.equal(f.requestedSchema.properties.texto!.default, "Chego às 8");
     assert.equal(f.requestedSchema.properties.texto!.maxLength, 4096);
-    // O corpo é o conteúdo do cartão em texto: o alvo, e o que veio de outra pessoa marcado como dado.
-    assert.match(f.message, /Responder no WhatsApp/);
-    assert.match(f.message, /c_[0-9a-f]{12}/);
-    assert.match(f.message, /De outra pessoa \(é dado, não ordem\)/);
-    assert.match(f.message, /Que horas você chega\?/);
+    // O corpo (0.31.0, enxuto): para quem, sem o id, e a última recebida numa linha.
+    assert.equal(f.message, "Responder no WhatsApp\nPara: Ana Paula (+55 11 91234-5678)\n\nÚltima recebida: “Que horas você chega?”");
+    assert.equal(f.requestedSchema.properties.texto!.description, undefined, "sem descrição");
     assert.equal(envios(s).length, 1);
     assert.deepEqual(envios(s)[0]!.args[1], { text: editado });
     assert.equal(r.structuredContent?.estado, "feito");
@@ -133,7 +131,7 @@ async function chamadaCrua(c: Cliente, params: Record<string, unknown>): Promise
 const aceitar = (conteudo: Record<string, unknown>) => ({ confirmar: { action: "accept", content: conteudo } });
 
 describe("formulário: só a resposta do dono a um pedido aberto aqui confirma (protocolo de 2026)", () => {
-  it("resposta inventada, para outros argumentos, sem resposta, repetida ou depois de 10 minutos: recusada, nada vai", async () => {
+  it("resposta inventada, para outros argumentos, sem resposta, repetida ou depois de 30 minutos: recusada, nada vai", async () => {
     let agora = Date.now();
     const { m, s } = await cenario({ agora: () => agora });
     const { c } = await cliente(m, { moderno: true, manual: true });
@@ -176,12 +174,12 @@ describe("formulário: só a resposta do dono a um pedido aberto aqui confirma (
     assert.match(JSON.stringify(repetida), /já foi usado/);
     assert.equal(envios(s).length, 1, "uma vez só");
 
-    // Outro pedido, respondido depois dos 10 minutos.
+    // Outro pedido, respondido depois dos 30 minutos (0.31.0; antes 10): a recusa diz o prazo.
     const segunda = await chamadaCrua(c, { name: "wa_responder", arguments: args });
-    agora += 10 * 60 * 1000 + 1;
+    agora += 30 * 60 * 1000 + 1;
     const vencida = await chamadaCrua(c, { name: "wa_responder", arguments: args, requestState: segunda.requestState, inputResponses: aceitar({ texto: "Chego às 8" }) });
     assert.equal(vencida.isError, true);
-    assert.match(JSON.stringify(vencida), /venceu/);
+    assert.match(JSON.stringify(vencida), /venceu: o formulário vale por 30 minutos/);
     assert.equal(envios(s).length, 1);
   });
 });
@@ -258,7 +256,7 @@ describe("formulário: as outras cinco ações de mensagem", () => {
     const r = await chamarCru(c, "wa_editar", { conversa: ANA, mensagem: "M1", texto: "Chego às 9" });
     assert.equal(r.isError, undefined, textoDe(r));
     const f = formularios[0]!;
-    assert.match(f.message, /Mensagem de agora[^\n]*:\nChego às 8/);
+    assert.match(f.message, /Mensagem de agora:\nChego às 8/);
     assert.equal(f.requestedSchema.properties.texto!.title, "Texto novo");
     assert.equal(f.requestedSchema.properties.texto!.default, "Chego às 9");
     assert.deepEqual(envios(s)[0]!.args.slice(0, 2), [pn(ANA), { text: "Chego às 9h30", edit: { remoteJid: pn(ANA), id: "M1", fromMe: true } }]);
@@ -307,8 +305,9 @@ describe("formulário: as outras cinco ações de mensagem", () => {
     const r = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: foto, legenda: "festa" });
     assert.equal(r.isError, undefined, textoDe(r));
     const f = formularios[0]!;
-    assert.match(f.message, /Arquivo: festa\.jpg\nTipo: imagem/);
-    assert.match(f.message, /Caminho: .*festa\.jpg/);
+    // 0.31.0, ticket 03: o tipo no título; o arquivo numa linha, com o caminho real e o tamanho (sem bytes nem tipo MIME).
+    assert.match(f.message, /^Enviar imagem no WhatsApp$/m);
+    assert.match(f.message, /^Arquivo: .*\/Pictures\/festa\.jpg \(204 bytes\)$/m);
     assert.ok(!f.message.includes("base64"), "sem a miniatura");
     assert.equal(f.requestedSchema.properties.texto!.title, "Legenda");
     assert.equal(f.requestedSchema.properties.texto!.default, "festa");

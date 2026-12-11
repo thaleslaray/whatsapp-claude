@@ -104,7 +104,7 @@ export class Sessao {
     } catch (erro) {
       // Credenciais que a chave atual não abre (a chave do cofre se perdeu ou o arquivo foi alterado): a sessão não
       // serve mais para conectar. Conta como não pareada, para o wa_parear poder começar de novo (ele apaga a sessão
-      // velha só depois do clique no cartão).
+      // velha só depois do sim do dono no formulário).
       if (erro instanceof ErroDeLeitura) return false;
       throw erro;
     }

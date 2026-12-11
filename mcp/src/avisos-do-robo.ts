@@ -10,7 +10,7 @@
 // - restricao: o alerta de restrição da conta (ignora silêncio, limite e pausa; avisa uma vez por alerta).
 // Freios: horas de silêncio (o gatilho fica GUARDADO e sai junto, num aviso só, quando o silêncio acaba), até N por dia (o
 // aviso com vários gatilhos conta um), o mesmo assunto não repete em 24 h (vale para os guardados), pausa (com prazo ou
-// não) e tipos desligados. Aviso sem novidade (o marcador) não sai nem conta. Aviso não passa pelo porteiro: não conta no
+// não) e tipos desligados. Aviso sem novidade (o marcador) não sai nem conta. Aviso não passa pela entrada da conversa: não conta no
 // freio da conversa. O registro guarda só tipos, resultado e duração, nunca o conteúdo.
 
 import type { Banco } from "./banco.ts";

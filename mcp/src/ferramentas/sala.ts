@@ -146,14 +146,16 @@ export function registrarSala(server: McpServer, ctx: Contexto): void {
         tipo: "sala",
         titulo: criando ? "Criar uma sala de pedidos" : retomando && adicionar.length === 0 && !mudaChamada ? "Retomar a sala de pedidos" : "Mudar a sala de pedidos",
         alvo: `grupo ${id}`,
+        // 0.31.0, ticket 03: o grupo pelo nome e quem pode pedir numa lista só (sem id, sem repetir o número); saíram o
+        // "enxerga só esse grupo" e o "como desfazer" (mecanismo). O aviso de que todos do grupo leem a resposta fica.
+        para: { rotulo: "Grupo", grupo: true },
+        ...(adicionar.length > 0 ? { rotuloDosItens: `${criando ? "Podem pedir" : "Passam a poder pedir"}:` } : {}),
         detalhes: [
-          ...(adicionar.length > 0 ? [`${criando ? "Podem pedir" : "Passam a poder pedir"}: ${nomesDe(adicionar).map((p) => p.numero).join(", ")}`] : []),
           `Palavra de chamada: ${chamadaFinal} (no começo da mensagem) ou a menção ao seu número`,
           ...(retomando ? ["A sala está pausada porque entrou alguém novo no grupo: depois do seu sim, volta a atender."] : []),
-          "A sala responde no grupo, citando o pedido, e todos do grupo leem a resposta. O robô na sala enxerga só esse grupo, nunca as suas outras conversas.",
-          "Para desfazer, é só pedir ao Claude (não pede confirmação).",
+          "A sala responde no grupo, citando o pedido, e todos do grupo leem a resposta.",
         ],
-        conteudo_de_terceiros: { nome, itens: nomesDe(adicionar).map((p, i) => ({ id: `autorizado_${i + 1}`, nome: [p.numero, (p as { nome?: string }).nome].filter(Boolean).join(" · ") })) },
+        conteudo_de_terceiros: { nome, itens: nomesDe(adicionar).map((p) => ({ ...(p.conteudo_de_terceiros?.nome ? { nome: p.conteudo_de_terceiros.nome } : {}), info: p.numero })) },
         botao: criando ? "Criar sala" : retomando && adicionar.length === 0 && !mudaChamada ? "Retomar sala" : "Salvar mudança",
       };
       // O sim salva exatamente o que o formulário mostrou.

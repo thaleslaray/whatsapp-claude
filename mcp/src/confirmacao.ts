@@ -4,35 +4,28 @@
 // Um pedido guarda o corpo EXATO do que vai acontecer, o hash dele e uma função `enviar`. Confirmar confere validade, uso
 // único e hash; depois executa o corpo guardado, sem montar de novo.
 //
-// 0.27.0: dois jeitos de confirmar, cada pedido só aceita o seu.
-// - As 18 ações pedem o "sim" no formulário do app (`responderFormulario`): o pedido é achado pelo `requestState` (id e
-//   um segredo de 256 bits que só existe aqui), e só vale para a mesma ferramenta, com os mesmos argumentos (hash), uma
-//   vez, dentro de 10 minutos. Onde dá para editar, o texto que o dono deixou passa pelas validações da ferramenta.
-// - O pareamento (o único pedido de cartão) se confirma com código. O código de 128 bits só existe aqui e no `_meta` da
-//   prévia (o modelo não o vê). Desde a 0.16.0 são dois:
-//   - o código DE TELA (o de 128 bits, no `_meta.codigo`): só pelo wa_confirmar_tela (`visibility: ["app"]`), o clique
-//     no cartão que chama o servidor (conversa comum);
-//   - o código DE CONVERSA (codigoDeConversa): SHA-256("conversa\n" + código de tela), que o cartão calcula na hora do
-//     clique e manda no chat (aba Code): só pelo wa_confirmar. Não vai em `content`, `structuredContent` nem `_meta`.
-//   O pedido de pareamento não tem texto: o corpo é fixo desde a prévia. Um pedido que não é de pareamento nunca se
-//   confirma por código (conta como tentativa errada).
+// 0.27.0: o "sim" vem do formulário do app (`responderFormulario`): o pedido é achado pelo `requestState` (id e um segredo
+// de 256 bits que só existe aqui), e só vale para a mesma ferramenta, com os mesmos argumentos (hash), uma vez, dentro de
+// 10 minutos (0.31.0, ticket 03: 30 minutos). Onde dá para editar, o que o dono deixou passa pelas validações da ferramenta.
+// Histórico: até a 0.30.4, o pareamento era o último pedido confirmado por código numa tela do app. Na 0.31.0 (ticket 01)
+// ele passou para o formulário, como os outros, e o caminho por código saiu daqui inteiro.
 //
 // Diferenças do Instagram:
 // - o registro de ações NUNCA leva o texto (nem o da resposta, nem o de terceiros): só o tamanho e a marca de editado;
-// - sem a janela nativa de reserva: sem formulário (ou, no pareamento, sem cartão), a ferramenta diz "Bloqueado" e nada
-//   acontece.
+// - sem a janela nativa de reserva: sem formulário, a ferramenta diz "Bloqueado" e nada acontece.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { destinatario } from "../ui/edicao.js";
+import { destinatario } from "./edicao.ts";
 import type { RegistroAcoes } from "./registro-acoes.ts";
 
-export const VALIDADE_MS = 10 * 60 * 1000;
+/** 0.31.0, ticket 03: 30 minutos (antes 10), como no Instagram. O formulário não diz o prazo; a recusa do pedido vencido diz. */
+export const VALIDADE_MS = 30 * 60 * 1000;
 export const MAX_ERROS_DE_CODIGO = 3;
 
-/** Por onde veio o clique que autorizou (vai para o registro de ações). 0.27.0: "formulario" = a resposta do dono no formulário do app. */
-export type CaminhoDeConfirmacao = "wa_confirmar_tela" | "wa_confirmar" | "formulario";
+/** Por onde veio o sim (vai para o registro de ações): a resposta do dono no formulário do app (0.31.0: o único caminho). */
+export type CaminhoDeConfirmacao = "formulario";
 
-/** Que pedido é (o formulário e o registro mudam conforme o tipo; só o "parear" tem cartão desde a 0.27.0). */
+/** Que pedido é (o formulário e o registro mudam conforme o tipo). */
 export type TipoDoPedido = "responder" | "envio" | "desconectar" | "parear" | "listas" | "iniciar" | "editar" | "apagar" | "arquivo" | "modelo" | "responder_lote" | "enquete" | "robo" | "agenda" | "ficha" | "sala" | "atender";
 
 /** O que o dono vê antes de clicar. Montada a partir do MESMO objeto que será executado. */
@@ -40,8 +33,18 @@ export interface Previa {
   tipo: TipoDoPedido;
   /** Ex.: "Responder no WhatsApp". */
   titulo: string;
-  /** Para quem (id público e número), ou "este computador". Nunca o nome do dono. */
+  /**
+   * Para quem (id público e número), ou "este computador". Nunca o nome do dono. 0.31.0, ticket 03: vai ao registro e ao
+   * resumo, não ao formulário (o dono lê `para`, sem id).
+   */
   alvo: string;
+  /**
+   * 0.31.0, ticket 03: o "para quem" que o dono lê no formulário, sem id cru: o número formatado de uma conversa ou a marca
+   * de grupo. O nome vem de `conteudo_de_terceiros.nome` (escolhido por outra pessoa: o formulário o põe numa linha só).
+   * `rotulo` é a palavra da linha ("Para", padrão; "Grupo" ou "Conversa" quando a ação é sobre ela). Sem `para`, sem linha
+   * (as ações "neste computador").
+   */
+  para?: { rotulo?: string; numero?: string; grupo?: boolean };
   /** Texto inteiro que será enviado (nunca cortado). */
   texto?: string;
   /**
@@ -62,15 +65,18 @@ export interface Previa {
   /**
    * 0.17.0 (wa_responder_lote): o que é fixo em cada item do lote, na ordem dos itens: o alvo (id público e número)
    * e o destaque (grupo: quantos recebem). As mensagens de cada item e a marca "enviar este" estão em `texto`
-   * (a decisão do dono, em JSON: ver serializarLote em ui/edicao.js), que o formulário do lote monta (0.27.0).
+   * (a decisão do dono, em JSON: ver serializarLote em src/edicao.ts), que o formulário do lote monta (0.27.0).
    */
-  lote?: Array<{ alvo: string; destaque?: string }>;
+  lote?: Array<{ alvo: string; destaque?: string; para?: Previa["para"] }>;
   /** 0.21.0 (wa_enquete): a pergunta e as opções, do próprio dono, e se aceita mais de uma escolha. */
   enquete?: { pergunta: string; opcoes: string[]; multipla: boolean };
-  /** 0.30.1 (wa_parear sem modo): o cartão oferece "Mostrar QR" e "Usar código" (com o número) antes do aceite. */
-  escolher_modo?: boolean;
-  /** Linhas extras: limite do dia, envio ligado etc. Avisos começam com "Aviso:". */
+  /**
+   * Linhas extras: o que muda e os avisos (começam com "Aviso:"). 0.31.0, ticket 03: só o que muda a decisão (nada que
+   * explique o mecanismo).
+   */
   detalhes?: string[];
+  /** 0.31.0, ticket 03: o rótulo da lista de `conteudo_de_terceiros.itens` no formulário (ex.: "Podem pedir:"). */
+  rotuloDosItens?: string;
   /** Avisos de risco, sempre à vista (pareamento). */
   riscos?: string[];
   /**
@@ -81,12 +87,15 @@ export interface Previa {
     nome?: string;
     ultimas_recebidas?: Array<{ data: string; texto: string }>;
     citada?: string;
-    /** Pedido de lista (wa_escolher_grupos, wa_bloquear_conversas): id público e nome de cada grupo ou contato. */
-    itens?: Array<{ id: string; nome?: string }>;
+    /**
+     * Pedido de lista (wa_escolher_grupos, wa_bloquear_conversas, wa_sala): o nome de cada grupo ou contato e o que o
+     * servidor sabe dele (número, participantes). 0.31.0, ticket 03: sem o id público.
+     */
+    itens?: Array<{ nome?: string; info?: string }>;
     /** 0.17.0: um por item do lote, na ordem: nome da conversa, a última mensagem recebida e a mensagem citada. */
     lote?: Array<{ nome?: string; ultima?: { data: string; texto: string }; citada?: string }>;
   };
-  /** Rótulo do botão de ação: "Enviar", "Ligar envio", "Entendo o risco, mostrar o QR"... */
+  /** Rótulo da ação (a caixa de confirmação do formulário): "Enviar", "Ligar envio", "Entendo o risco, gerar o código"... */
   botao: string;
   /** Ação sem volta (desconectar, apagar): o formulário começa com "NÃO TEM VOLTA." e a caixa desmarcada. */
   irreversivel?: boolean;
@@ -133,10 +142,17 @@ export interface OpcoesDoPedido {
    */
   aoDesistir?: (motivo: "cancelado" | "expirado") => void;
   /**
-   * 0.27.0: o pedido é confirmado pelo formulário do app, nunca pelo código do cartão. `argumentos` é o hash dos
-   * argumentos da chamada que abriu o formulário: a resposta só vale para uma chamada com os mesmos argumentos.
+   * 0.27.0: o pedido é confirmado pelo formulário do app. `argumentos` é o hash dos argumentos da chamada que abriu o
+   * formulário: a resposta só vale para uma chamada com os mesmos argumentos. 0.31.0: obrigatório (todo pedido é de
+   * formulário desde que o cartão do pareamento saiu).
    */
   formulario?: { argumentos: string };
+  /**
+   * 0.31.0, ticket 01: campos do resultado do envio que vão ao Claude, mas não ao registro de ações (o código de
+   * pareamento: só vale 5 minutos e só no celular do dono). Com eles, a `frase` do resultado (que os repete) também fica
+   * fora do registro.
+   */
+  semNoRegistro?: readonly string[];
   /**
    * 0.27.0, ticket 04: o que a MESMA chamada já fez direto antes de abrir o formulário (ex.: os grupos tirados junto com
    * um incluído). Vai na resposta do formulário, em qualquer desfecho, para o Claude contar ao dono. Nunca no registro.
@@ -171,7 +187,6 @@ type Estado = "pendente" | "usado" | "cancelado" | "expirado";
 interface Pedido {
   id: string;
   ferramenta: string;
-  codigo: string;
   expiraEm: number;
   hash: string;
   corpo: unknown;
@@ -186,21 +201,23 @@ interface Pedido {
   editado: boolean;
   /** Uma confirmação em andamento: um segundo pedido ao mesmo tempo é recusado (duplo clique). */
   emAndamento: boolean;
-  /** O que o envio devolveu, quando terminou bem. O cartão remontado pergunta por aqui (ver `situacao`). */
+  /** O que o envio devolveu, quando terminou bem (ver `situacao`). */
   resultadoDoEnvio: Record<string, unknown> | undefined;
   /** O envio foi tentado e falhou. */
   envioFalhou: boolean;
   /** 0.27.0: pedido do formulário: o hash dos argumentos e o segredo que vai (só) no `requestState`. */
-  formulario: { argumentos: string; segredo: string } | undefined;
+  formulario: { argumentos: string; segredo: string };
+  /** 0.31.0: ver OpcoesDoPedido.semNoRegistro. */
+  semNoRegistro: readonly string[];
   /** 0.27.0, ticket 04: ver OpcoesDoPedido.feitoAntes. */
   feitoAntes: Record<string, unknown> | undefined;
 }
 
-/** Como o pedido está (para o cartão do pareamento que remonta e para os testes). Nunca leva o código do pedido. */
+/** Como o pedido está (para os testes e o diagnóstico). Nunca leva o segredo do pedido. */
 export type Situacao = {
   estado: "pendente" | "enviando" | "usado" | "falhou" | "cancelado" | "expirado" | "inexistente";
   tipo?: TipoDoPedido;
-  /** Só em "usado": o resultado do envio (o mesmo de wa_confirmar_tela). */
+  /** Só em "usado": o resultado do envio. */
   resultado?: Record<string, unknown>;
 };
 
@@ -218,22 +235,12 @@ function congelar<T>(valor: T): T {
   return valor;
 }
 
-/**
- * 0.16.0: o código DE CONVERSA de um pedido: SHA-256("conversa\n" + código de tela), 32 primeiros caracteres em
- * hexadecimal. É o único que o wa_confirmar aceita; o cartão faz a mesma conta (ui/edicao.js, codigoDeConversa).
- */
-export function codigoDeConversa(codigo: string): string {
-  return sha256(`conversa\n${codigo}`).slice(0, 32);
-}
-
 function codigosIguais(a: string, b: string): boolean {
   return timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 }
 
 export class Pedidos {
   readonly #pedidos = new Map<string, Pedido>();
-  /** O último pedido de cada tipo confirmado com o código (o wa_qr acha por aqui o pareamento autorizado). */
-  readonly #ultimoConfirmado = new Map<TipoDoPedido, string>();
   readonly #registro: RegistroAcoes;
   readonly #agora: () => number;
 
@@ -249,16 +256,16 @@ export class Pedidos {
     enviar: Enviar<Corpo>,
     edicao?: EdicaoDeTexto<Corpo>,
     opcoes: OpcoesDoPedido = {},
-  ): { id: string; codigo: string; expiraEm: number; estadoDoFormulario?: string } {
+  ): { id: string; expiraEm: number; estadoDoFormulario: string } {
+    // 0.31.0: todo pedido é de formulário (o cartão saiu); sem o hash dos argumentos, nada a confirmar.
+    if (!opcoes.formulario) throw new Error("Pedido sem formulário: desde a 0.31.0 todo pedido se confirma no formulário do app.");
     const id = randomBytes(4).toString("hex");
-    const codigo = randomBytes(16).toString("hex");
-    const formulario = opcoes.formulario ? { argumentos: opcoes.formulario.argumentos, segredo: randomBytes(32).toString("base64url") } : undefined;
+    const formulario = { argumentos: opcoes.formulario.argumentos, segredo: randomBytes(32).toString("base64url") };
     const guardado = congelar(structuredClone(corpo));
     const expiraEm = this.#agora() + VALIDADE_MS;
     this.#pedidos.set(id, {
       id,
       ferramenta,
-      codigo,
       expiraEm,
       hash: sha256(JSON.stringify(guardado)),
       corpo: guardado,
@@ -274,9 +281,10 @@ export class Pedidos {
       resultadoDoEnvio: undefined,
       envioFalhou: false,
       formulario,
+      semNoRegistro: opcoes.semNoRegistro ?? [],
       feitoAntes: opcoes.feitoAntes,
     });
-    return { id, codigo, expiraEm, ...(formulario ? { estadoDoFormulario: `wa1.${id}.${formulario.segredo}` } : {}) };
+    return { id, expiraEm, estadoDoFormulario: `wa1.${id}.${formulario.segredo}` };
   }
 
   estado(id: string): Estado | "inexistente" {
@@ -288,20 +296,7 @@ export class Pedidos {
     return this.#pedidos.get(id)?.feitoAntes;
   }
 
-  /** O último pedido deste tipo que foi confirmado (clique), ou undefined. */
-  ultimoConfirmado(tipo: TipoDoPedido): string | undefined {
-    return this.#ultimoConfirmado.get(tipo);
-  }
-
-  /** O tipo do pedido (para wa_estado_pareamento_tela conferir que é um pareamento). */
-  tipo(id: string): TipoDoPedido | undefined {
-    return this.#pedidos.get(id)?.previa.tipo;
-  }
-
-  /**
-   * Situação do pedido para o cartão que o Claude Desktop recriou (o iframe novo recebe o mesmo resultado da prévia e
-   * se desenharia do zero). Só leitura: não grava nada no registro de ações, nem quando o pedido venceu.
-   */
+  /** Situação do pedido (testes e diagnóstico). Só leitura: não grava nada no registro de ações, nem quando o pedido venceu. */
   situacao(id: string): Situacao {
     const pedido = this.#pedidos.get(id);
     if (!pedido) return { estado: "inexistente" };
@@ -314,45 +309,6 @@ export class Pedidos {
     return { estado: pedido.estado, tipo };
   }
 
-  /**
-   * Confirma com o código (wa_confirmar e wa_confirmar_tela). Só o pedido de pareamento (0.27.0): o resto se confirma no
-   * formulário do app.
-   */
-  async confirmar(id: string, codigo: string, caminho: CaminhoDeConfirmacao, numeroDoCartao?: string): Promise<Decisao> {
-    const pedido = this.#pedidos.get(id);
-    if (pedido?.emAndamento) return { ok: false, motivo: `Pedido ${id} já está sendo confirmado. Espere, sem clicar de novo.` };
-    if (pedido) pedido.emAndamento = true; // antes de qualquer espera
-    try {
-      return await this.#confirmarComCodigo(id, codigo, caminho, numeroDoCartao);
-    } finally {
-      if (pedido) pedido.emAndamento = false;
-    }
-  }
-
-  async #confirmarComCodigo(id: string, codigo: string, caminho: CaminhoDeConfirmacao, numeroDoCartao?: string): Promise<Decisao> {
-    const pedido = this.#conferir(id, caminho);
-    if ("ok" in pedido) return pedido;
-    // 0.27.0: só o pareamento se confirma por código; o pedido do formulário só pela resposta do dono nele.
-    if (pedido.formulario || pedido.previa.tipo !== "parear") {
-      return this.#recusarTentativa(pedido, caminho, codigo, "pedido do formulário confirmado por código", `O pedido ${id} se confirma no formulário do app, não por código (o código é só do pareamento). Nada foi enviado.`);
-    }
-    // 0.16.0: o wa_confirmar (do modelo) só aceita o código de conversa; o wa_confirmar_tela (do cartão), o de tela.
-    const esperado = caminho === "wa_confirmar" ? codigoDeConversa(pedido.codigo) : pedido.codigo;
-    if (!codigosIguais(codigo, esperado)) return this.#recusarTentativa(pedido, caminho, codigo, "código errado");
-    if (numeroDoCartao !== undefined) {
-      // 0.30.1, ticket 03: "Usar código" no cartão. Só no clique da tela (código de tela) e só num pedido que ofereceu a
-      // escolha (wa_parear sem modo). O corpo passa a ser o do código, com o número que o dono digitou ali; o número não
-      // vai ao registro (o registro leva só o modo).
-      if (caminho !== "wa_confirmar_tela" || !pedido.previa.escolher_modo) {
-        return { ok: false, motivo: `O pedido ${id} já tem o modo escolhido na conversa; o número do cartão não vale aqui. Nada foi conectado.` };
-      }
-      pedido.corpo = congelar({ metodo: "codigo", numero: numeroDoCartao }) as never;
-      pedido.hash = sha256(JSON.stringify(pedido.corpo));
-      pedido.registroExtra = { ...pedido.registroExtra, modo_no_cartao: "codigo" };
-    }
-    return this.#enviar(pedido, caminho, pedido.codigo.slice(0, 4));
-  }
-
   /** O texto que o dono deixou: validado pela ferramenta (`edicao.comTexto`), vira o corpo novo, congelado. Lança o erro dela. */
   static #aplicarTexto(pedido: Pedido, texto: string): void {
     const guardado = congelar(structuredClone(pedido.edicao!.comTexto(texto)));
@@ -360,7 +316,8 @@ export class Pedidos {
     pedido.hash = sha256(JSON.stringify(guardado));
     const textoAntes = pedido.previa.texto;
     pedido.previa = { ...pedido.previa, texto };
-    pedido.editado = texto !== textoAntes;
+    // 0.31.0: um formulário sem texto proposto (o número do pareamento) não tem o que "editar".
+    pedido.editado = textoAntes !== undefined && texto !== textoAntes;
   }
 
   /**
@@ -372,7 +329,7 @@ export class Pedidos {
   async responderFormulario(ferramenta: string, estado: string, argumentos: string, resposta: RespostaDoFormulario, conferirTexto: (texto: string) => void): Promise<Decisao> {
     const achado = ESTADO_DO_FORMULARIO.exec(estado);
     const pedido = achado ? this.#pedidos.get(achado[1]!) : undefined;
-    if (!achado || !pedido?.formulario || !codigosIguais(achado[2]!, pedido.formulario.segredo)) {
+    if (!achado || !pedido || !codigosIguais(achado[2]!, pedido.formulario.segredo)) {
       this.#registro.gravar({ evento: "recusado", ferramenta, confirmacao: "formulario", motivo: "resposta de formulário desconhecida" });
       return { ok: false, motivo: "Essa resposta de formulário não corresponde a nenhum pedido aberto aqui (inventada, ou o servidor reiniciou). Nada foi enviado." };
     }
@@ -388,11 +345,11 @@ export class Pedidos {
   async #responderFormulario(pedido: Pedido, ferramenta: string, argumentos: string, resposta: RespostaDoFormulario, conferirTexto: (texto: string) => void): Promise<Decisao> {
     const conferido = this.#conferir(pedido.id, "formulario");
     if ("ok" in conferido) return { ...conferido, id: pedido.id };
-    if (ferramenta !== pedido.ferramenta || !codigosIguais(argumentos, pedido.formulario!.argumentos)) {
-      return { ...(await this.#recusarTentativa(pedido, "formulario", "", "resposta para argumentos diferentes", `A resposta do formulário do pedido ${pedido.id} veio numa chamada com outros argumentos. Nada foi enviado.`)), id: pedido.id };
+    if (ferramenta !== pedido.ferramenta || !codigosIguais(argumentos, pedido.formulario.argumentos)) {
+      return { ...(await this.#recusarTentativa(pedido, "formulario", "resposta para argumentos diferentes", `A resposta do formulário do pedido ${pedido.id} veio numa chamada com outros argumentos. Nada foi enviado.`)), id: pedido.id };
     }
     if (resposta.acao === "sem_resposta") {
-      return { ...(await this.#recusarTentativa(pedido, "formulario", "", "volta do formulário sem resposta", `A volta do formulário do pedido ${pedido.id} não trouxe a resposta do dono. Nada foi enviado.`)), id: pedido.id };
+      return { ...(await this.#recusarTentativa(pedido, "formulario", "volta do formulário sem resposta", `A volta do formulário do pedido ${pedido.id} não trouxe a resposta do dono. Nada foi enviado.`)), id: pedido.id };
     }
     if (resposta.acao !== "aceito") {
       pedido.estado = "cancelado";
@@ -437,39 +394,21 @@ export class Pedidos {
     } else if (resposta.campos.confirmo !== true) {
       return encerrar("formulário aceito sem marcar a caixa", "O formulário foi aceito sem marcar a caixa de confirmação.");
     }
-    const r = await this.#enviar(pedido, "formulario", undefined);
+    const r = await this.#enviar(pedido, "formulario");
     return r.ok ? { ...r, editado: pedido.editado } : r;
   }
 
-  /** Erro de código ou de texto: conta tentativa; na terceira, cancela o pedido. */
-  async #recusarTentativa(pedido: Pedido, caminho: CaminhoDeConfirmacao, codigo: string, motivoNoRegistro: string, frase?: string): Promise<Decisao> {
+  /** Volta errada do formulário: conta tentativa; na terceira, cancela o pedido. */
+  async #recusarTentativa(pedido: Pedido, caminho: CaminhoDeConfirmacao, motivoNoRegistro: string, frase: string): Promise<Decisao> {
     pedido.erros++;
-    const codigo4 = codigo ? { codigo4: codigo.slice(0, 4) } : {};
     if (pedido.erros >= MAX_ERROS_DE_CODIGO) {
       pedido.estado = "cancelado";
       Pedidos.#desistiu(pedido, "cancelado");
-      this.#registrar(pedido, "recusado", caminho, { motivo: `${motivoNoRegistro}; três erros: pedido cancelado`, ...codigo4 });
-      const final = `o pedido ${pedido.id} foi cancelado. Nada foi enviado.`;
-      return { ok: false, motivo: frase ? `${frase} Foi a ${MAX_ERROS_DE_CODIGO}ª recusa: ${final}` : `Código errado pela ${MAX_ERROS_DE_CODIGO}ª vez: ${final}` };
+      this.#registrar(pedido, "recusado", caminho, { motivo: `${motivoNoRegistro}; três erros: pedido cancelado` });
+      return { ok: false, motivo: `${frase} Foi a ${MAX_ERROS_DE_CODIGO}ª recusa: o pedido ${pedido.id} foi cancelado. Nada foi enviado.` };
     }
-    this.#registrar(pedido, "recusado", caminho, { motivo: motivoNoRegistro, ...codigo4 });
-    return { ok: false, motivo: frase ? `${frase} Tentativa ${pedido.erros} de ${MAX_ERROS_DE_CODIGO}.` : `Código errado (${pedido.erros} de ${MAX_ERROS_DE_CODIGO}). Nada foi enviado.` };
-  }
-
-  /** Cancela um pedido de pareamento (wa_cancelar e o botão Cancelar do cartão). 0.27.0: o do formulário se cancela nele. */
-  async cancelar(id: string, origem: string): Promise<{ ok: boolean; mensagem: string }> {
-    const pedido = this.#pedidos.get(id);
-    if (!pedido) return { ok: false, mensagem: `Pedido ${id} não existe (pode ter expirado ou o servidor reiniciou). Nada foi enviado.` };
-    if (pedido.formulario || pedido.previa.tipo !== "parear") return { ok: false, mensagem: `O pedido ${id} é do formulário do app: recusar ou fechar o formulário já cancela. Nada mudou.` };
-    if (pedido.estado === "pendente") {
-      pedido.estado = "cancelado";
-      Pedidos.#desistiu(pedido, "cancelado");
-      this.#registrar(pedido, "cancelado", null, { origem });
-      return { ok: true, mensagem: `Pedido ${id} cancelado. Nada foi enviado.` };
-    }
-    if (pedido.estado === "cancelado") return { ok: true, mensagem: `Pedido ${id} já estava cancelado. Nada foi enviado.` };
-    if (pedido.estado === "usado") return { ok: false, mensagem: `Pedido ${id} já foi confirmado: não dá mais para cancelar.` };
-    return { ok: false, mensagem: `Pedido ${id} venceu. Nada foi enviado.` };
+    this.#registrar(pedido, "recusado", caminho, { motivo: motivoNoRegistro });
+    return { ok: false, motivo: `${frase} Tentativa ${pedido.erros} de ${MAX_ERROS_DE_CODIGO}.` };
   }
 
   static #desistiu(pedido: Pedido, motivo: "cancelado" | "expirado"): void {
@@ -492,12 +431,12 @@ export class Pedidos {
         Pedidos.#desistiu(pedido, "expirado");
         this.#registrar(pedido, "recusado", caminho, { motivo: "pedido vencido" });
       }
-      return { ok: false, motivo: `Pedido ${id} venceu (10 minutos). Peça a prévia de novo. Nada foi enviado.` };
+      return { ok: false, motivo: `Pedido ${id} venceu: o formulário vale por ${Math.round(VALIDADE_MS / 60_000)} minutos e a resposta chegou depois. Peça de novo. Nada foi enviado.` };
     }
     return pedido;
   }
 
-  async #enviar(pedido: Pedido, caminho: CaminhoDeConfirmacao, codigo4: string | undefined): Promise<Decisao> {
+  async #enviar(pedido: Pedido, caminho: CaminhoDeConfirmacao): Promise<Decisao> {
     // O corpo guardado é um clone CONGELADO: este hash sempre bate. É conferência de sanidade.
     if (sha256(JSON.stringify(pedido.corpo)) !== pedido.hash) {
       pedido.estado = "cancelado";
@@ -507,17 +446,17 @@ export class Pedidos {
     // Marca como usado ANTES de enviar: um segundo clique ou chamada em paralelo nunca envia duas vezes,
     // e uma falha no meio do caminho não deixa o código valer para uma segunda tentativa às cegas.
     pedido.estado = "usado";
-    this.#ultimoConfirmado.set(pedido.previa.tipo, pedido.id);
     const inicio = this.#agora();
     try {
       const resultado = await (pedido.enviar as Enviar<unknown>)(pedido.corpo);
       pedido.resultadoDoEnvio = resultado;
-      this.#registrar(pedido, "enviado", caminho, { resultado, duracao_ms: this.#agora() - inicio, ...(codigo4 ? { codigo4 } : {}) });
+      const noRegistro = pedido.semNoRegistro.length === 0 ? resultado : Object.fromEntries(Object.entries(resultado).filter(([k]) => !pedido.semNoRegistro.includes(k) && k !== "frase"));
+      this.#registrar(pedido, "enviado", caminho, { resultado: noRegistro, duracao_ms: this.#agora() - inicio });
       return { ok: true, id: pedido.id, resultado, resumo: `${pedido.previa.titulo} → ${destinatario(pedido.previa)}` };
     } catch (erro) {
       pedido.envioFalhou = true;
       const mensagem = erro instanceof Error ? erro.message : String(erro);
-      this.#registrar(pedido, "erro", caminho, { resultado: { erro: mensagem }, duracao_ms: this.#agora() - inicio, ...(codigo4 ? { codigo4 } : {}) });
+      this.#registrar(pedido, "erro", caminho, { resultado: { erro: mensagem }, duracao_ms: this.#agora() - inicio });
       throw erro;
     }
   }

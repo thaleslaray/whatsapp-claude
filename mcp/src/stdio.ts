@@ -5,16 +5,13 @@
 // SIGTERM não chega (o app só fecha a entrada padrão ou mata o processo); a entrada padrão fechada basta, e o lock de
 // um processo morto é tomado pelo próximo (lock.ts).
 //
-// 0.25.0: a PRIMEIRA importação é o gancho do porteiro (gancho-do-porteiro.ts): com a marca `--porteiro-do-turno`, esta cópia
-// decide a ferramenta do turno e sai ali, antes de qualquer outro módulo rodar; sem a marca, não faz nada. Ele só usa o Node.
-// Logo depois vem a saída segura (saida-segura.ts): ela cala o console.log/info/debug antes de qualquer
+// A PRIMEIRA importação é a saída segura (saida-segura.ts): ela cala o console.log/info/debug antes de qualquer
 // módulo carregar a Baileys e a libsignal, que escrevem chaves de sessão no console (e o stdout é do protocolo).
 //
 // 0.7.3: a caixa-preta (caixa-preta.ts) registra a partida, cada saída com o MOTIVO, o código no "exit", os erros
 // soltos, o erro de escrita no stdout (EPIPE) e o laço de eventos travado. Só observa: quando e como o processo sai
 // continua igual.
 
-import "./gancho-do-porteiro.ts";
 import "./saida-segura.ts";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { CaixaPreta, instalarRastroDaSaida } from "./caixa-preta.ts";

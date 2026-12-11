@@ -1,6 +1,7 @@
 // 0.28.1, ticket 04: as 18 ações que precisam do formulário somem da lista de ferramentas num app que não oferece formulário
 // (nas duas eras do protocolo), e os turnos do robô ficam protegidos da cópia da extensão ligada na configuração geral do
 // Claude Code. Cliente falso (o app) e socket falso; o Claude Code dos turnos é simulado.
+// 0.31.0, ticket 01: o pareamento entrou na lista do formulário (19 ações) e some com as outras; o cartão saiu.
 // Seams: `tools/list` e `tools/call` pelo cliente MCP (era de 2026, de 2025 e só 2025; cliente cru de 2026 com as capacidades
 // em cada pedido; a cópia leitora), `argumentosDoTurno`, `servidoresDoWhatsAppDoDono`, o motor (`ctx.robo`, com o Claude Code
 // falso), o registro de ferramentas do processo (`ctx.ferramentas`, pelo canal com o token), `wa_estado`, README e instruções.
@@ -10,7 +11,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { FERRAMENTA_DO_CARTAO, FERRAMENTAS_COM_FORMULARIO, MENSAGEM_BLOQUEADO } from "../src/escrita.ts";
+import { FERRAMENTAS_COM_FORMULARIO, MENSAGEM_BLOQUEADO } from "../src/escrita.ts";
 import { servidoresDoWhatsAppDoDono } from "../src/pasta-do-robo.ts";
 import { INSTRUCOES } from "../src/servidor.ts";
 import { argumentosDoTurno, FERRAMENTAS_DO_TURNO, NOME_NA_CONFIGURACAO_GERAL, type PedidoDeTurno } from "../src/robo.ts";
@@ -45,11 +46,13 @@ async function nomesListados(m: Montagem, opcoes: OpcoesCliente): Promise<string
   return (await c.cliente.listTools()).tools.map((t) => t.name);
 }
 
+/** As ações do formulário: as 18 da spec 0.27.0 e, desde a 0.31.0, o pareamento. */
 const DEZOITO = [...FERRAMENTAS_COM_FORMULARIO];
 
 describe("lista de ferramentas por cliente", () => {
-  it("são 18 ações na lista do formulário (a conta da spec)", () => {
-    assert.equal(DEZOITO.length, 18);
+  it("são 19 ações na lista do formulário (as 18 da spec 0.27.0 e o pareamento, 0.31.0)", () => {
+    assert.equal(DEZOITO.length, 19);
+    assert.ok(DEZOITO.includes("wa_parear"));
   });
 
   for (const [era, opcoes] of [
@@ -57,19 +60,19 @@ describe("lista de ferramentas por cliente", () => {
     ["2025 (servidor das duas eras)", { moderno: false }],
     ["2025 (servidor só de 2025)", { so2025: true }],
   ] as const) {
-    it(`era ${era}: sem formulário, as 18 somem; o pareamento e a leitura ficam`, async () => {
+    it(`era ${era}: sem formulário, as 19 somem (o pareamento também, desde a 0.31.0); a leitura fica`, async () => {
       const m = await dono();
       const nomes = await nomesListados(m, { ...opcoes, comFormulario: false });
       for (const n of DEZOITO) assert.ok(!nomes.includes(n), `${n} não aparece num app sem formulário`);
-      assert.ok(nomes.includes(FERRAMENTA_DO_CARTAO), "o pareamento aparece (usa cartão)");
-      for (const n of ["wa_estado", "wa_ler_conversa", "wa_buscar", "wa_reagir", "wa_confirmar"]) assert.ok(nomes.includes(n), `${n} aparece`);
+      assert.ok(!nomes.includes("wa_parear"), "o pareamento some (pede o formulário)");
+      for (const n of ["wa_estado", "wa_ler_conversa", "wa_buscar", "wa_reagir"]) assert.ok(nomes.includes(n), `${n} aparece`);
     });
 
-    it(`era ${era}: com formulário, as 18 aparecem`, async () => {
+    it(`era ${era}: com formulário, as 19 aparecem`, async () => {
       const m = await dono();
       const nomes = await nomesListados(m, { ...opcoes, comFormulario: true });
       for (const n of DEZOITO) assert.ok(nomes.includes(n), `${n} aparece num app com formulário`);
-      assert.ok(nomes.includes(FERRAMENTA_DO_CARTAO));
+      assert.ok(nomes.includes("wa_parear"));
     });
   }
 });
@@ -102,7 +105,7 @@ describe("o que não muda com a lista escondida", () => {
     for (const n of DEZOITO) assert.ok(com.includes(n), `${n} com formulário no pedido`);
     const sem = await nomes({ "io.modelcontextprotocol/clientCapabilities": CAPACIDADE_DE_TELA });
     for (const n of DEZOITO) assert.ok(!sem.includes(n), `${n} sem formulário no pedido`);
-    assert.ok(sem.includes(FERRAMENTA_DO_CARTAO) && sem.includes("wa_estado"));
+    assert.ok(!sem.includes("wa_parear") && sem.includes("wa_estado"));
     assert.ok((await nomes()).includes("wa_responder"), "o pedido seguinte com formulário volta a ver");
     assert.ok(!c.recebidas.some((x) => x.method === "notifications/tools/list_changed"), "nenhum aviso de lista mudada");
   });
@@ -119,7 +122,7 @@ describe("o que não muda com a lista escondida", () => {
       assert.ok(com.includes(n), `${n} na leitora com formulário`);
       assert.ok(!sem.includes(n), `${n} escondida na leitora sem formulário`);
     }
-    assert.ok(sem.includes(FERRAMENTA_DO_CARTAO));
+    assert.ok(!sem.includes("wa_parear") && sem.includes("wa_estado"));
   });
 });
 
@@ -255,7 +258,7 @@ describe("turnos do robô: a cópia da extensão ligada na configuração geral 
       const fora = [...m.ctx.ferramentas.keys()].filter((n) => !FERRAMENTAS_DO_TURNO.includes(n));
       assert.ok(fora.length > 40 && fora.includes("wa_envio") && fora.includes("wa_ler_conversa"));
       for (const nome of fora) {
-        const r = await m.ctx.ferramentas.get(nome)!.executar({}, { temTela: true, viaCanal: true, temFormulario: true, tokenDoTurno: token });
+        const r = await m.ctx.ferramentas.get(nome)!.executar({}, { viaCanal: true, temFormulario: true, tokenDoTurno: token });
         assert.equal(r.isError, true, `${nome} recusada`);
         assert.match(textoDe(r as never), /não existe neste turno/, nome);
         assert.ok(!JSON.stringify(r).includes("MENSAGEM SECRETA"));
@@ -301,12 +304,12 @@ describe("turnos do robô: a cópia da extensão ligada na configuração geral 
 // ---------- estado ----------
 
 describe("wa_estado diz o que o app desta sessão oferece", () => {
-  it("aba Code aberta pelo Claude Code (cliente cru de 2026 com formulário, tarefas e cartão): tudo true, sem o aviso", async () => {
+  it("aba Code aberta pelo Claude Code (cliente cru de 2026 com formulário, tarefas e tela): tudo true, sem o aviso (0.31.0: sem `cartao`)", async () => {
     const m = await dono();
     const c = await conectarClienteCru(m.ctx, { comFormulario: true, tarefas: true, comTela: true });
     fechamentos.push(c.fechar);
     const e = (await c.pedir("tools/call", { name: "wa_estado", arguments: {} })).structuredContent as Record<string, unknown>;
-    assert.deepEqual(e.este_app, { formulario: true, tarefas: true, cartao: true });
+    assert.deepEqual(e.este_app, { formulario: true, tarefas: true });
     assert.doesNotMatch(String(e.para_o_claude), /configuração geral/);
   });
 
@@ -320,7 +323,7 @@ describe("wa_estado diz o que o app desta sessão oferece", () => {
       fechamentos.push(c.fechar);
       const r = await chamarCru(c.cliente, "wa_estado");
       const e = r.structuredContent as Record<string, unknown>;
-      assert.deepEqual(e.este_app, { formulario: false, tarefas: false, cartao: true });
+      assert.deepEqual(e.este_app, { formulario: false, tarefas: false });
       assert.match(String(e.para_o_claude), /formulário/);
       assert.match(String(e.para_o_claude), /aberta pelo Claude Code/);
       assert.match(String(e.para_o_claude), /configuração geral/);
@@ -336,7 +339,7 @@ describe("wa_estado diz o que o app desta sessão oferece", () => {
     fechamentos.push(com.fechar);
     const e = (await chamarCru(com.cliente, "wa_estado")).structuredContent as Record<string, unknown>;
     assert.equal(e.por_outra_sessao_do_claude, true, "veio do dono");
-    assert.deepEqual(e.este_app, { formulario: true, tarefas: false, cartao: false });
+    assert.deepEqual(e.este_app, { formulario: true, tarefas: false });
   });
 });
 

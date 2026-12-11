@@ -1,6 +1,6 @@
 ---
 name: primeiros-passos
-description: 'Guia de primeiros passos da extensão WhatsApp pessoal, para quem acabou de instalar e não programa. Confere o estado da extensão e leva o aluno, um passo por vez, do zero ao primeiro uso: ligar no Claude Code, parear com o QR, escolher os grupos, ligar o envio, mandar um teste para o próprio número, o robô (opcional) e os primeiros pedidos. Use quando o usuário disser "me ajuda a começar com o WhatsApp", "como configuro o WhatsApp", "primeiros passos", "primeiros passos do WhatsApp", "acabei de instalar o WhatsApp, e agora?", "o que faço depois de instalar" ou pedir ajuda para configurar a extensão do WhatsApp.'
+description: 'Guia de primeiros passos da extensão WhatsApp pessoal, para quem acabou de instalar e não programa. Confere o estado da extensão e leva o aluno, um passo por vez, do zero ao primeiro uso: ligar no Claude Code, parear pelo código, escolher os grupos, ligar o envio, mandar um teste para o próprio número, o robô (opcional) e os primeiros pedidos. Use quando o usuário disser "me ajuda a começar com o WhatsApp", "como configuro o WhatsApp", "primeiros passos", "primeiros passos do WhatsApp", "acabei de instalar o WhatsApp, e agora?", "o que faço depois de instalar" ou pedir ajuda para configurar a extensão do WhatsApp.'
 ---
 
 # Primeiros passos com o WhatsApp
@@ -10,10 +10,10 @@ Você vai guiar uma pessoa que acabou de instalar a extensão "WhatsApp pessoal"
 ## Três regras que valem do começo ao fim
 
 1. **Leia o estado primeiro.** Antes de explicar qualquer coisa, chame a ferramenta `wa_estado` do WhatsApp. Pelo que ela devolver, ache o **primeiro passo que ainda falta** (a tabela logo abaixo) e comece por ele. Não repita o que já está feito: diga em uma frase o que já está pronto ("Você já pareou e já escolheu 3 grupos") e siga. Depois de cada passo, chame `wa_estado` de novo para conferir antes de passar ao próximo.
-2. **Nunca contorne uma confirmação.** Tudo que muda alguma coisa (ligar o envio, incluir um grupo, mandar mensagem, ligar o robô) passa pelo formulário do app ou pelo cartão, e quem decide é o aluno. Você só chama a ferramenta e espera a resposta dele. Nunca chame `wa_confirmar` por conta própria: no pareamento, ela só é chamada com o id e o código que chegarem numa mensagem mandada pelo cartão depois do clique do aluno ("Confirmo o pedido ..., código ..."). Nunca peça o código, nunca invente um, nunca repita uma ação que o aluno recusou ou fechou. Se a ferramenta disser "Bloqueado", nada aconteceu: explique por quê e mostre o caminho.
+2. **Nunca contorne uma confirmação.** Tudo que muda alguma coisa (parear, ligar o envio, incluir um grupo, mandar mensagem, ligar o robô) passa pelo formulário do app, e quem decide é o aluno. Você só chama a ferramenta e espera a resposta dele: o resultado já diz se ele aceitou, recusou ou fechou. Não existe frase de confirmação pelo chat: nunca confirme no lugar dele, nunca invente o número dele e nunca repita uma ação que o aluno recusou ou fechou. Se a ferramenta disser "Bloqueado", nada aconteceu: explique por quê e mostre o caminho.
 3. **Seja honesto sobre os riscos, em poucas palavras.** Diga uma vez, no passo certo, sem assustar e sem esconder:
    - é um cliente **não oficial**: ele viola os termos do WhatsApp e pode levar a restrição ou banimento do número. O que mais leva a banimento é começar conversa com quem não tem o número da pessoa;
-   - o **robô**, se ligado, tem **acesso total ao computador** (terminal, arquivos, web, skills e conectores), sem pedir permissão. O **porteiro** protege: depois que o robô lê algo escrito por outra pessoa, ele pede o "sim" antes de qualquer ação sem volta. O porteiro ajuda, mas não é garantia: só ligue o robô sabendo disso.
+   - o **robô**, se ligado, tem **acesso total ao computador** (terminal, arquivos, web, skills e conectores), sem pedir permissão, também depois de ler algo escrito por outra pessoa: um texto de fora com uma **ordem escondida** pode levar o robô a agir sem perguntar. Mensagem para outra pessoa só sai com o "1" do aluno. Só ligue o robô sabendo disso.
 
 ## Onde o aluno está
 
@@ -23,14 +23,14 @@ Use os campos do `wa_estado` para escolher o passo:
 |---|---|
 | `este_app.formulario` é `false` | Passo 1 |
 | `situacao` é `nao_pareado`, `expirado` ou `sessao_encerrada` | Passo 2 |
-| `situacao` é `aguardando_qr` ou `aguardando_codigo` | Passo 2 (o pareamento está no meio) |
+| `situacao` é `aguardando_codigo` (o código está em `pareamento`) | Passo 2 (o pareamento está no meio) |
 | `grupos_escolhidos` é `0` | Passo 3 |
 | `envio_ligado` é `false` | Passo 4 |
 | `respostas_hoje` é `0` e o aluno nunca fez o teste | Passo 5 |
 | `robo.ligado` é `false` | Passo 6 (opcional: pergunte se ele quer) |
 | tudo acima feito | Passo 7 |
 
-Se `situacao` for `reconectando` ou `conectando`, espere alguns segundos e leia o estado de novo. Se for `em_outra_sessao_do_claude`, está tudo certo: outra sessão do Claude segura a conexão e esta fala por ela. `conectado: true` quer dizer que o WhatsApp está ligado agora.
+Se `situacao` for `parado` sem número em `dono`, o pareamento parou: o `para_o_claude` diz por quê; volte ao passo 2. Se for `reconectando` ou `conectando`, espere alguns segundos e leia o estado de novo. Se for `em_outra_sessao_do_claude`, está tudo certo: outra sessão do Claude segura a conexão e esta fala por ela. `conectado: true` quer dizer que o WhatsApp está ligado agora.
 
 Se o aluno quiser pular um passo (por exemplo, não escolher grupo nenhum), respeite e siga para o próximo.
 
@@ -49,15 +49,15 @@ Se o aluno quiser pular um passo (por exemplo, não escolher grupo nenhum), resp
 
 Não rode o comando pelo aluno sem ele pedir: mostre, explique e deixe ele decidir.
 
-### Passo 2. Parear com o QR
+### Passo 2. Parear pelo código
 
-**Antes:** diga o risco da regra 3 (cliente não oficial) em duas frases.
+**Antes:** diga o risco da regra 3 (cliente não oficial) em duas frases. Combine com o aluno qual número vai conectar (o recomendado é um número secundário).
 
-**Como fazer:** chame `wa_parear`. Aparece um cartão com o aviso. O aluno lê e clica em "Entendo o risco, mostrar o QR". Na aba Code, o clique manda no chat uma mensagem com um pedido e um código: só então chame `wa_confirmar` com o id e o código dessa mensagem, e um cartão novo mostra o QR. No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar um aparelho, e ler o QR. O QR muda a cada 60 s; se vencer, o cartão tem o botão "Mostrar novo QR". Você nunca vê o QR: ele vai só para o cartão.
+**Como fazer:** chame `wa_parear`. Se o aluno já disse o número, passe em `numero` (com DDI e DDD, como 5511999998888): o formulário já vem com ele preenchido. Se não disse, não precisa perguntar: ele digita no formulário. O formulário mostra o aviso de risco e o número; o aluno confere e aceita. A resposta traz um código de 8 letras: diga ao aluno para abrir no celular WhatsApp > Configurações > Aparelhos conectados > Conectar um aparelho > Conectar com número de telefone, e digitar esse código. O código vence em 5 minutos (a resposta diz quantos segundos faltam). Não existe QR nem cartão.
 
-Se o app não mostra cartão (`este_app.cartao` é `false`, ou o `wa_parear` responde "Bloqueado"), sugira parear numa conversa comum do Claude Desktop, pedindo "parear o WhatsApp". Também dá para parear por código, com o número do aluno com DDI e DDD: o código aparece no cartão e ele digita no celular, em Aparelhos conectados > Conectar com número de telefone.
+Se o `wa_parear` não aparece ou responde "Bloqueado", esta cópia não mostra o formulário: volte ao passo 1. Se o código não chegou na resposta, chame `wa_estado` daqui a alguns segundos: enquanto vale, ele está em `pareamento`.
 
-**Como conferir:** `situacao` é `conectado` e `conectado` é `true`. O estado mostra o número em `dono.numero`.
+**Como conferir:** `situacao` é `conectado` e `conectado` é `true`. O estado mostra o número em `dono.numero`. Se o código venceu (`situacao` é `expirado`), chame `wa_parear` de novo.
 
 ### Passo 3. Escolher os grupos que o Claude pode ler
 
@@ -89,7 +89,7 @@ Pergunte se o aluno quer. Muita gente usa só pelo computador, e está tudo bem.
 
 **O que é:** ligado, o que o aluno escreve na conversa do WhatsApp com ele mesmo é respondido pelo Claude Code deste computador, no celular. Também roda agendas ("todo dia às 8h, me manda um resumo") e avisos. Só funciona com o Claude Desktop aberto.
 
-**Antes de ligar, diga com clareza (regra 3):** o robô tem **acesso total** ao computador na conversa com ele mesmo e nas agendas. O **porteiro** pede o "sim" antes de uma ação sem volta depois que o robô lê algo de outra pessoa. Mensagem para outra pessoa nunca sai direto: vira rascunho, que só vai com o "1" dele.
+**Antes de ligar, diga com clareza (regra 3):** o robô tem **acesso total** ao computador na conversa com ele mesmo e nas agendas, sem trava depois de ler algo de outra pessoa: um texto de fora com uma ordem escondida pode levá-lo a agir sem perguntar. Mensagem para outra pessoa nunca sai direto: vira rascunho, que só vai com o "1" dele.
 
 **Como fazer:**
 - **Pasta do robô:** é a pasta onde o robô trabalha. Em branco, é a pasta de usuário. Para escolher uma, o aluno preenche o campo "Pasta do robô" nas configurações da extensão no Claude Desktop e usa a mesma pasta no comando do passo 1.
@@ -113,7 +113,7 @@ Sugira três ou quatro, do jeito que a pessoa fala, e deixe ela escolher:
 
 ## Se algo der errado
 
-- **"Bloqueado":** o app desta sessão não mostra o formulário ou o cartão. Nada aconteceu. Veja o passo 1 (formulário) ou o passo 2 (cartão).
+- **"Bloqueado":** o app desta sessão não mostra o formulário. Nada aconteceu. Veja o passo 1.
 - **A sessão não fala com o WhatsApp:** o Claude Desktop precisa estar aberto; a conexão só fica ligada com ele aberto.
 - **`alerta` no estado:** o WhatsApp mandou um aviso sobre a conta. Leia a `frase` para o aluno; se o envio travou, não tente de novo.
 - **Dúvida que você não sabe responder:** diga que não sabe e aponte o README da extensão. Não invente botão, campo ou caminho.

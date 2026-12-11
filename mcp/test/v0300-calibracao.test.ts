@@ -326,7 +326,7 @@ describe("só do Claude Desktop/Code, e os dados saem com o grupo e com o wa_des
   it("com token de turno (qualquer turno, ou token velho), recusa sem tocar em nada", async () => {
     await cenario();
     for (const args of [{ modo: "separar" }, { modo: "rotular", lote: 1, respostas: "1" }, { modo: "medir" }]) {
-      const r = await m!.ctx.ferramentas.get("wa_calibrar")!.executar(args, { temTela: false, viaCanal: true, tokenDoTurno: "token-de-um-turno" });
+      const r = await m!.ctx.ferramentas.get("wa_calibrar")!.executar(args, { viaCanal: true, tokenDoTurno: "token-de-um-turno" });
       assert.ok(r.isError, JSON.stringify(args));
       assert.match(textoDe(r as never), /só existe no Claude Desktop/);
     }

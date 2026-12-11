@@ -253,12 +253,14 @@ export function registrarListas(server: McpServer, ctx: Contexto): void {
         tipo: "listas",
         titulo: pendentes.length === 1 ? "Passar a ler um grupo do WhatsApp" : `Passar a ler ${pendentes.length} grupos do WhatsApp`,
         alvo: "este computador",
-        detalhes: [
-          ...pendentes.map((jid, i) => `Grupo ${ids[i]}${cache[jid]?.participantes !== undefined ? ` · ${cache[jid]!.participantes} participantes` : ""}`),
-          "Depois do seu sim, as mensagens novas desses grupos passam a ser decifradas e guardadas neste computador; as anteriores não entram.",
-          "Para deixar de ler, é só pedir ao Claude (tirar não pede confirmação e apaga o que foi guardado).",
-        ],
-        conteudo_de_terceiros: { itens: pendentes.map((jid, i) => ({ id: ids[i]!, ...(nomeDe(jid) ? { nome: nomeDe(jid)! } : {}) })) },
+        // 0.31.0, ticket 03: um grupo por linha, pelo nome e o tamanho (sem o id); saiu o "como deixar de ler" (mecanismo).
+        detalhes: ["As mensagens novas passam a ser guardadas neste computador; as anteriores não entram."],
+        conteudo_de_terceiros: {
+          itens: pendentes.map((jid) => ({
+            ...(nomeDe(jid) ? { nome: nomeDe(jid)! } : {}),
+            ...(cache[jid]?.participantes !== undefined ? { info: `${cache[jid]!.participantes} participantes` } : {}),
+          })),
+        },
         botao: "Passar a ler",
       };
       const r = await escrever(
@@ -362,13 +364,13 @@ export function registrarListas(server: McpServer, ctx: Contexto): void {
         tipo: "listas",
         titulo: pendentes.length === 1 ? "Voltar a ler uma conversa do WhatsApp" : `Voltar a ler ${pendentes.length} conversas do WhatsApp`,
         alvo: "este computador",
-        detalhes: [
-          ...pessoas.map((p) => `Conversa ${String(p.id)} · ${String(p.numero)}`),
-          "Depois do seu sim, as mensagens novas dessas conversas passam a ser decifradas e guardadas neste computador; as de antes não voltam.",
-          "Para bloquear de novo, é só pedir ao Claude (bloquear não pede confirmação).",
-        ],
+        // 0.31.0, ticket 03: uma conversa por linha, pelo nome e o número (sem o id); saiu o "como bloquear de novo".
+        detalhes: ["As mensagens novas passam a ser guardadas neste computador; as de antes não voltam."],
         conteudo_de_terceiros: {
-          itens: pessoas.map((p) => ({ id: String(p.id), ...((p.conteudo_de_terceiros as { nome?: string } | undefined)?.nome ? { nome: (p.conteudo_de_terceiros as { nome: string }).nome } : {}) })),
+          itens: pessoas.map((p) => ({
+            ...((p.conteudo_de_terceiros as { nome?: string } | undefined)?.nome ? { nome: (p.conteudo_de_terceiros as { nome: string }).nome } : {}),
+            ...(p.numero !== undefined ? { info: String(p.numero) } : {}),
+          })),
         },
         botao: "Voltar a ler",
       };

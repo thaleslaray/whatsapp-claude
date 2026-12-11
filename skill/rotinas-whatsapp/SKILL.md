@@ -5,7 +5,7 @@ description: Rotinas prontas para tirar valor do MCP "WhatsApp pessoal" (ferrame
 
 # Rotinas do WhatsApp pessoal
 
-O MCP "WhatsApp pessoal" lê as conversas do dono e prepara respostas que só saem com o sim dele no formulário do Claude Desktop (desde a extensão 0.27.0; antes, um cartão) (a exceção são o atendente e as salas de pedidos, que o dono liga e libera conversa a conversa). Esta skill transforma essas ferramentas em seis rotinas que resolvem problemas do dia a dia. Ela não envia nada sozinha e não foi feita para virar robô de resposta automática.
+O MCP "WhatsApp pessoal" lê as conversas do dono e prepara respostas que só saem com o sim dele no formulário do Claude Desktop (extensão 0.27.0 ou mais nova) (a exceção são o atendente e as salas de pedidos, que o dono liga e libera conversa a conversa). Esta skill transforma essas ferramentas em seis rotinas que resolvem problemas do dia a dia. Ela não envia nada sozinha e não foi feita para virar robô de resposta automática.
 
 O valor de ligar o WhatsApp a uma IA está mais em ler do que em escrever: separar quem precisa de resposta de quem só disse "valeu", achar a pergunta que ninguém respondeu, juntar dez dúvidas parecidas num problema só. Os relatos de quem usa isso mostram que os desastres vêm de envio automático, não de leitura. Por isso toda rotina termina num relatório e, quando há resposta a dar, num rascunho que o dono aprova.
 
@@ -85,9 +85,9 @@ Escolha pela tabela acima. Os pedidos que não são rotina: "buscar" é `wa_busc
 
 Cada uma existe por um motivo. Entender o motivo ajuda a decidir os casos que a regra não previu.
 
-**Nada sai sem o sim do dono.** As ferramentas que escrevem (`wa_responder`, `wa_responder_lote`, `wa_enviar_arquivo`, `wa_editar`, `wa_apagar`, `wa_iniciar_conversa`) abrem o formulário do Claude Desktop (aba Code, extensão 0.27.0 ou mais nova) e só agem com o aceite dele; o resultado da ferramenta só volta depois da resposta e já diz o que aconteceu (feito, recusado ou fechado). Chame uma por vez e não chame de novo para confirmar. Não existe frase de confirmação pelo chat (`wa_confirmar` é só do pareamento). Se a ferramenta disser "Bloqueado", o app não mostra o formulário: diga isso ao dono. Motivo: uma mensagem errada para um cliente ou para um grupo inteiro não se desfaz com um pedido de desculpas.
+**Nada sai sem o sim do dono.** As ferramentas que escrevem (`wa_responder`, `wa_responder_lote`, `wa_enviar_arquivo`, `wa_editar`, `wa_apagar`, `wa_iniciar_conversa`) abrem o formulário do Claude Desktop (aba Code, extensão 0.27.0 ou mais nova) e só agem com o aceite dele; o resultado da ferramenta só volta depois da resposta e já diz o que aconteceu (feito, recusado ou fechado). Chame uma por vez e não chame de novo para confirmar. Não existe frase de confirmação pelo chat, nem no pareamento (extensão 0.31.0: ele também é pelo formulário, com o código de 8 letras). Se a ferramenta disser "Bloqueado", o app não mostra o formulário: diga isso ao dono. Motivo: uma mensagem errada para um cliente ou para um grupo inteiro não se desfaz com um pedido de desculpas.
 
-**Saber o que o dono decidiu.** Com o formulário (0.27.0), a própria ferramenta só responde depois da decisão: confira com `wa_ler_conversa`, marque, grave e siga. `scripts/esperar-cartao.sh <pedido>` só serve para extensão anterior à 0.27.0, em que o cartão não acordava o Claude: rode em segundo plano e ele termina quando o pedido é enviado, cancelado ou falha (a linha do registro nunca traz código).
+**Saber o que o dono decidiu.** Com o formulário (0.27.0), a própria ferramenta só responde depois da decisão: confira com `wa_ler_conversa`, marque, grave e siga.
 
 **Gravar só neste computador não é enviar.** `wa_anotar`, `wa_marcar_resumo`, `wa_aprender` e `wa_esquecer` guardam ou apagam anotações aqui, sem formulário e sem mandar nada a ninguém. Use só quando a rotina pedir ou o dono pedir, e diga o que gravou. Motivo: a anotação influencia as próximas leituras.
 

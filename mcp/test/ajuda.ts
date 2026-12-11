@@ -21,7 +21,7 @@ import { fabricaDeServidor, type RegistroExtra } from "../src/servidor.ts";
 import type { Temporizador } from "../src/transporte.ts";
 import { fabricaFalsa, type SocketFalso } from "./socket-falso.ts";
 import { chaveDaMensagem } from "../src/ferramentas/lote.ts";
-import { codigoDeConversa, confirmacaoPeloChat, lerLote } from "../ui/edicao.js";
+import { lerLote } from "../src/edicao.ts";
 
 export const DONO = "5511988887777";
 export const ANA = "5511912345678";
@@ -55,8 +55,8 @@ export interface OpcoesMontagem {
   agora?: () => number;
   /** "Digitando…" antes de enviar (padrão nos testes: 5 ms). */
   esperaDigitandoMs?: () => number;
-  /** Quanto o wa_confirmar do pareamento espera o primeiro QR (padrão do servidor: 20 s). */
-  esperaDoQrMs?: number;
+  /** Quanto o sim do wa_parear espera o código de pareamento (padrão do servidor: 20 s). */
+  esperaDoCodigoMs?: number;
   /** Teto de mensagens por conversa (padrão 500 nos testes, de propósito: o do servidor é 5.000 desde a 0.9.2). */
   maxMensagens?: number;
   /** Conversas novas por dia (wa_iniciar_conversa; padrão 5). */
@@ -141,7 +141,7 @@ export async function montar(opcoes: OpcoesMontagem = {}): Promise<Montagem> {
     ...(opcoes.intervaloDoLockMs ? { intervaloDoLockMs: opcoes.intervaloDoLockMs } : {}),
     ...(opcoes.agora ? { agora: opcoes.agora } : {}),
     esperaDigitandoMs: opcoes.esperaDigitandoMs ?? (() => 5),
-    ...(opcoes.esperaDoQrMs !== undefined ? { esperaDoQrMs: opcoes.esperaDoQrMs } : {}),
+    ...(opcoes.esperaDoCodigoMs !== undefined ? { esperaDoCodigoMs: opcoes.esperaDoCodigoMs } : {}),
     ...(opcoes.esperaDoHistoricoMs !== undefined ? { esperaDoHistoricoMs: opcoes.esperaDoHistoricoMs } : {}),
     // Nunca a pasta Downloads de verdade: a da montagem, na pasta temporária.
     pastaDeDownloads: join(dir, "Downloads", "WhatsApp Claude"),
@@ -208,7 +208,10 @@ export interface FormularioPedido {
 export type RespostaDoDono = { acao: "aceitar"; conteudo?: Record<string, unknown> } | { acao: "recusar" } | { acao: "fechar" } | { acao: "sem_resposta" };
 
 export interface OpcoesCliente {
-  /** O cliente declara MCP Apps (como o app do Claude; o cartão do pareamento). Padrão: true. */
+  /**
+   * O cliente declara MCP Apps, como o app do Claude. Padrão: true. 0.31.0: o servidor não tem mais tela; declarar ou
+   * não declarar não muda nada (fica para provar isso).
+   */
   comTela?: boolean;
   /** 0.27.0: o cliente declara formulário (elicitation, modo form), como a aba Code. Padrão: true (ticket 04). */
   comFormulario?: boolean;
@@ -236,7 +239,7 @@ export interface OpcoesCliente {
   extras?: readonly RegistroExtra[];
 }
 
-/** Capacidade de MCP Apps que o app do Claude declara. */
+/** Capacidade de MCP Apps que o app do Claude declara (0.31.0: o servidor não usa; ver OpcoesCliente.comTela). */
 export const CAPACIDADE_DE_TELA = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } };
 
 /** 0.27.0: capacidade de formulário que a aba Code declarou na prova (`elicitation: {form: {}, url: {}}`; aqui só o form). */
@@ -344,7 +347,7 @@ export type Resultado = {
   content: Array<{ type: string; text?: string }>;
   structuredContent?: Record<string, unknown>;
   _meta?: Record<string, unknown>;
-  /** 0.27.0: o formulário (`input_required`) que uma das 18 ações devolve na era de 2026, com o teste no papel do app. */
+  /** 0.27.0: o formulário (`input_required`) que uma ação com formulário devolve na era de 2026, com o teste no papel do app. */
   resultType?: string;
   inputRequests?: Record<string, { method?: string; params?: FormularioPedido }>;
   requestState?: string;
@@ -418,28 +421,16 @@ export function aceiteDe(f: FormularioPedido, texto?: string): Record<string, un
   return campos;
 }
 
-/** O id do pedido de uma prévia do cartão (no structuredContent) ou de um formulário (no `requestState`), e o código do cartão (só no `_meta`). */
-export function pedidoDa(previa: Resultado): { id: string; codigo: string } {
-  if (ehFormularioDoApp(previa)) {
-    const id = /^wa1\.([0-9a-f]{8})\./.exec(String(previa.requestState))?.[1];
-    if (!id) throw new Error(`formulário sem pedido: ${JSON.stringify(previa)}`);
-    return { id, codigo: "" };
-  }
-  const id = previa.structuredContent?.pedido;
-  const codigo = previa._meta?.codigo;
-  if (typeof id !== "string" || typeof codigo !== "string") throw new Error(`sem prévia: ${JSON.stringify(previa)}`);
-  return { id, codigo };
+/** O id do pedido de um formulário (no `requestState`). 0.31.0: sem o cartão, não há código de confirmação. */
+export function pedidoDa(previa: Resultado): { id: string } {
+  const id = ehFormularioDoApp(previa) ? /^wa1\.([0-9a-f]{8})\./.exec(String(previa.requestState))?.[1] : undefined;
+  if (!id) throw new Error(`formulário sem pedido: ${JSON.stringify(previa)}`);
+  return { id };
 }
 
-/**
- * O "sim" do dono. 0.27.0: num formulário (as 18 ações), aceitar com o que veio (ou com `texto` editado); no cartão (só o
- * pareamento), o clique que o cartão faz quando o app tem serverTools.
- */
-export async function clicar(cliente: Client, previa: Resultado, texto?: string): Promise<Resultado> {
-  if (ehFormularioDoApp(previa)) return responderAoFormulario(previa, { action: "accept", content: aceiteDe(formularioDe(previa), texto) });
-  const { id, codigo } = pedidoDa(previa);
-  if (texto !== undefined) throw new Error("o cartão (só o pareamento) não tem texto");
-  return chamarCru(cliente, "wa_confirmar_tela", { id, codigo });
+/** O "sim" do dono no formulário: aceitar com o que veio (ou com `texto` editado). 0.31.0: o único caminho (o cartão saiu). */
+export async function clicar(_cliente: Client, previa: Resultado, texto?: string): Promise<Resultado> {
+  return responderAoFormulario(previa, { action: "accept", content: aceiteDe(formularioDe(previa), texto) });
 }
 
 /** 0.27.0: o dono recusa o formulário (nada acontece). */
@@ -449,23 +440,11 @@ export const recusar = (previa: Resultado): Promise<Resultado> => responderAoFor
 export const fechar = (previa: Resultado): Promise<Resultado> => responderAoFormulario(previa, { action: "cancel" });
 
 /**
- * 0.16.0: o caminho do chat (aba Code, cartão sem serverTools), que desde a 0.27.0 só existe no pareamento: a mensagem
- * que o cartão manda (confirmacaoPeloChat, com o código DE CONVERSA) e a chamada do wa_confirmar que o modelo faz com ela.
- * Num formulário, é o aceite (o caminho da aba Code para as 18 ações).
+ * O sim pela aba Code. Até a 0.30, o pareamento ainda tinha o caminho do chat (o cartão mandava "Confirmo o pedido...",
+ * e o modelo chamava wa_confirmar); desde a 0.27.0 as outras ações são o aceite do formulário, e desde a 0.31.0 o
+ * pareamento também. Fica o nome, igual ao `clicar`.
  */
-export async function confirmarPeloChat(cliente: Client, previa: Resultado, texto?: string): Promise<Resultado> {
-  if (ehFormularioDoApp(previa)) return clicar(cliente, previa, texto);
-  const { id, codigo } = pedidoDa(previa);
-  const mensagem = confirmacaoPeloChat(id, codigo);
-  const doChat = /código ([0-9a-f]+)/.exec(mensagem)![1]!;
-  return chamarCru(cliente, "wa_confirmar", { id, codigo: doChat });
-}
-
-/** 0.16.0: o id e o código DE CONVERSA de uma prévia do cartão (o que chega ao modelo na mensagem do cartão do pareamento). */
-export async function pedidoPeloChat(previa: Resultado): Promise<{ id: string; codigo: string }> {
-  const { id, codigo } = pedidoDa(previa);
-  return { id, codigo: codigoDeConversa(codigo) };
-}
+export const confirmarPeloChat = clicar;
 
 /** Liga o envio com o "sim" do dono no formulário do wa_envio. */
 export async function ligarEnvio(cliente: Client): Promise<void> {

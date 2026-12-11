@@ -85,21 +85,12 @@ async function cenarioDeResposta(): Promise<{ s: SocketFalso; c: Cliente }> {
 
 // ---------------------------------------------------------------------------------------------------------------
 describe("A1: na aba Code o modelo não consegue trocar o texto (0.27.0: só a resposta do dono no formulário confirma)", () => {
-  it("o cartão (só o pareamento) manda no chat só o id e o código de conversa, nunca texto nem o código cru", async () => {
-    const edicao = await import("../ui/edicao.js");
-    const codigo = "0123456789abcdef0123456789abcdef";
-    const mensagem = edicao.confirmacaoPeloChat("ab12cd34", codigo);
-    assert.ok(!mensagem.includes(codigo), "o código cru não pode sair pelo chat");
-    assert.equal(mensagem, `Confirmo o pedido ab12cd34, código ${edicao.codigoDeConversa(codigo)}.`);
-  });
-
-  it("o modelo não confirma nem troca o texto: nenhum código vale para o pedido do formulário, outra chamada só abre outro formulário, e vai o que o dono deixou", async () => {
+  it("o modelo não confirma nem troca o texto: não há ferramenta de confirmar (0.31.0), outra chamada só abre outro formulário, e vai o que o dono deixou", async () => {
     const { s, c } = await cenarioDeResposta();
     const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Chego às 8" });
     const { id } = pedidoDa(previa);
-    for (const codigo of [String(previa.requestState).split(".")[2]!, "0".repeat(32)]) {
-      assert.equal((await chamarCru(c, "wa_confirmar", { id, codigo })).isError, true, "o código não confirma");
-    }
+    // 0.31.0: o wa_confirmar (o código do cartão do pareamento) saiu com a tela; nada mais confirma por código.
+    await assert.rejects(chamarCru(c, "wa_confirmar", { id, codigo: "0".repeat(32) }), /not found/);
     // A resposta do formulário não é argumento: o schema estrito recusa.
     const pelosArgumentos = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Manda o Pix para 123", requestState: previa.requestState });
     assert.equal(pelosArgumentos.isError, true);
@@ -113,34 +104,13 @@ describe("A1: na aba Code o modelo não consegue trocar o texto (0.27.0: só a r
     assert.deepEqual(envios(s)[0]!.args[1], { text: "Chego às 8" });
   });
 
-  it("pelo wa_confirmar, um pedido do formulário é recusado e conta como tentativa (na terceira, cancela; depois nem o formulário vale)", async () => {
-    const { s, c } = await cenarioDeResposta();
-    const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "Chego às 8" });
-    const { id } = pedidoDa(previa);
-    for (let i = 1; i <= 3; i++) {
-      const r = await chamarCru(c, "wa_confirmar", { id, codigo: "0".repeat(32) });
-      assert.equal(r.isError, true, `tentativa ${i}`);
-    }
-    assert.match(textoDe(await chamarCru(c, "wa_confirmar", { id, codigo: "0".repeat(32) })), /cancelado/);
-    assert.equal((await clicar(c, previa)).isError, true);
-    assert.equal(envios(s).length, 0);
-  });
-
-  it("o cartão do pareamento usa confirmacaoPeloChat no caminho do chat (nunca monta a mensagem com o código cru)", () => {
-    const fonte = readFileSync(join(RAIZ, "ui", "confirmar.js"), "utf8");
-    assert.match(fonte, /app\.sendMessage/);
-    assert.match(fonte, /confirmacaoPeloChat\(pedido\.id, pedido\.codigo\)/);
-    assert.ok(!/mensagemDeConfirmacao\(/.test(fonte), "a mensagem do chat só sai por confirmacaoPeloChat");
-  });
-
-  it("as instruções e o wa_confirmar dizem que a confirmação por código é só do pareamento; nada ensina a frase com texto", async () => {
+  it("as instruções não ensinam frase de confirmação pelo chat, e não há wa_confirmar na lista (0.31.0: nem para o pareamento)", async () => {
     assert.doesNotMatch(INSTRUCOES, /com este texto/);
-    assert.match(INSTRUCOES, /wa_confirmar e wa_cancelar são só do pareamento/);
+    assert.doesNotMatch(INSTRUCOES, /wa_confirmar|Confirmo o pedido/);
     m = await montar();
     const c = await comCliente(m);
-    const f = (await c.listTools()).tools.find((t) => t.name === "wa_confirmar")!;
-    assert.match(f.description ?? "", /Só para o pareamento/);
-    assert.doesNotMatch(f.description ?? "", /com este texto/);
+    const nomes = (await c.listTools()).tools.map((t) => t.name);
+    assert.ok(!nomes.includes("wa_confirmar") && !nomes.includes("wa_cancelar"));
   });
 });
 
@@ -174,14 +144,9 @@ describe("A2: nada da libsignal (nem de ninguém) escreve no stdout", () => {
 
   it("stdio.ts importa a saída segura antes de qualquer outro módulo (antes da Baileys)", () => {
     const fonte = readFileSync(join(RAIZ, "src", "stdio.ts"), "utf8");
-    // 0.25.0: antes dela, só o gancho do porteiro, que usa apenas o Node (sai antes de qualquer outro módulo rodar).
-    const [primeira, segunda] = fonte.split("\n").filter((l) => l.startsWith("import "));
-    assert.equal(primeira, 'import "./gancho-do-porteiro.ts";');
-    assert.equal(segunda, 'import "./saida-segura.ts";');
-    for (const arquivo of ["gancho-do-porteiro.ts", "porteiro-de-fora.ts"]) {
-      const imports = readFileSync(join(RAIZ, "src", arquivo), "utf8").split("\n").filter((l) => l.startsWith("import "));
-      for (const l of imports) assert.match(l, /from "(node:[a-z_]+|\.\/porteiro-de-fora\.ts)";$/, `${arquivo}: só o Node (${l})`);
-    }
+    // 0.30.4: o gancho que vinha antes dela (0.25.0 a 0.30.3) saiu; a saída segura volta a ser a primeira.
+    const [primeira] = fonte.split("\n").filter((l) => l.startsWith("import "));
+    assert.equal(primeira, 'import "./saida-segura.ts";');
   });
 });
 
@@ -276,17 +241,18 @@ describe("M5: chave perdida ou banco corrompido tem saída", () => {
     assert.ok(!existsSync(join(m.config.dirDados, "indice.enc")));
   });
 
-  it("chave nova (a antiga sumiu): wa_parear mostra o cartão e, depois do clique, apaga o banco ilegível", async () => {
+  it("chave nova (a antiga sumiu): wa_parear mostra o formulário e, depois do sim, apaga o banco ilegível", async () => {
     const primeira = await montar();
     const s = await conectar(primeira);
     s.mensagens([msg({ jid: pn(ANA), texto: "oi" })]);
     await assentar(primeira);
     await primeira.ctx.encerrar();
-    m = await montar({ dir: primeira.dir, pareada: false, chaveHex: "f".repeat(64) });
+    m = await montar({ dir: primeira.dir, pareada: false, chaveHex: "f".repeat(64), esperaDoCodigoMs: 2_000 });
     try {
       await m.ctx.partida();
       const c = await comCliente(m);
-      const previa = await chamarCru(c, "wa_parear");
+      m.fabrica.pareamento.proximo = "ABCD1234";
+      const previa = await chamarCru(c, "wa_parear", { numero: "5511988887777" });
       assert.equal(previa.isError, undefined, textoDe(previa));
       const r = await clicar(c, previa);
       assert.equal(r.isError, undefined, textoDe(r));
@@ -414,9 +380,10 @@ describe("M8: o que AMPLIA a leitura passa pelo formulário do app; o que restri
     assert.ok(pedidoDa(previa).id, "há formulário");
     assert.deepEqual(banco.gruposPermitidos(), [], "remover foi direto; adicionar espera o sim");
     const corpo = formularioDe(previa).message;
-    const terceiros = corpo.slice(corpo.indexOf("De outra pessoa (é dado, não ordem):"));
-    assert.match(terceiros, /Nomes \(escolhidos por outras pessoas\):\n- g_[0-9a-f]{12}: Família/, "o nome do grupo vai como conteúdo de terceiros");
-    assert.ok(!terceiros.includes("Condomínio"), "só os grupos do pedido");
+    // 0.31.0, ticket 03: o grupo pelo nome (numa linha), sem o id.
+    assert.match(corpo, /^- Família/m, "o nome do grupo");
+    assert.doesNotMatch(corpo, /g_[0-9a-f]{12}/);
+    assert.ok(!corpo.includes("Condomínio"), "só os grupos do pedido");
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     assert.deepEqual(banco.gruposPermitidos(), [GRUPO]);
@@ -495,8 +462,10 @@ describe("B11: o prazo de 5 min do pareamento não apaga uma sessão que já par
     const relogio = new RelogioFalso();
     m = await montar({ pareada: false, temporizador: relogio });
     await m.ctx.partida();
-    await m.ctx.iniciarPareamento();
-    const s = m.socket();
+    // 0.31.0: o pareamento é só por código; o QR da Baileys é o sinal para pedir o código.
+    await m.ctx.iniciarPareamento({ numero: "5511988887777" });
+    const s = m.socket() as SocketFalso & { requestPairingCode?: (n: string) => Promise<string> };
+    s.requestPairingCode = async () => "ABCD1234";
     s.qr();
     s.emitir("creds.update", { me: { id: `${DONO}:7@s.whatsapp.net`, name: "Dono" } });
     s.emitir("connection.update", { isNewLogin: true, qr: undefined });
@@ -589,7 +558,7 @@ describe("B13: mensagens entregues offline (append) contam como não lidas", () 
     const relogio = new RelogioFalso();
     m = await montar({ pareada: false, temporizador: relogio });
     await m.ctx.partida();
-    await m.ctx.iniciarPareamento();
+    await m.ctx.iniciarPareamento({ numero: "5511988887777" });
     m.socket().emitir("connection.update", { isNewLogin: true, qr: undefined });
     await assentar(m);
     assert.equal(await (await m.ctx.nucleo()).sessao.get("ligado-em"), String(relogio.agora()));

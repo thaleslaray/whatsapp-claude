@@ -1,12 +1,12 @@
 // Fase 3: o manifest do .mcpb (lição do Instagram: nome sem acento), a versão igual em todo lugar,
 // o campo do limite diário com a faixa certa e a trava do socket de teste do autoteste.
-// 0.5.0: Mac e Windows e a ferramenta wa_qr; sem campo de senha (a chave vai para o cofre do sistema).
+// 0.5.0: Mac e Windows; sem campo de senha (a chave vai para o cofre do sistema). 0.31.0: sem o wa_qr e sem o cartão
+// (a tela saiu), então a versão não está mais no rodapé do cartão.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { ErroConfig, LIMITE_DIARIO_MAXIMO, LIMITE_DIARIO_PADRAO, LIMITE_NOVAS_CONVERSAS_MAXIMO, LIMITE_NOVAS_CONVERSAS_PADRAO, lerConfig, lerLimiteDiario, lerLimiteNovasConversas } from "../src/config.ts";
-import { HTML_CONFIRMAR } from "../src/ui-gerada.ts";
 import { VERSAO_SERVIDOR } from "../src/versao.ts";
 import { conferirWasm } from "../src/wasm.ts";
 import { conectarCliente, montar } from "./ajuda.ts";
@@ -36,17 +36,16 @@ describe("mcpb/manifest.json", () => {
     assert.deepEqual(manifesto.server.mcp_config.args, ["${__dirname}/server/index.mjs"]);
   });
 
-  it("a versão é a mesma no manifest, no package.json (e no lock), no versao.ts e no rodapé do cartão", () => {
-    assert.equal(manifesto.version, "0.30.3");
+  it("a versão é a mesma no manifest, no package.json (e no lock) e no versao.ts", () => {
+    assert.equal(manifesto.version, "0.31.0");
     assert.equal(pacote.version, manifesto.version);
     assert.equal(bloqueio.version, manifesto.version);
     assert.equal(bloqueio.packages[""].version, manifesto.version);
     assert.equal(VERSAO_SERVIDOR, manifesto.version);
-    assert.ok(HTML_CONFIRMAR.includes(`v${manifesto.version}</p>`), "rodapé do cartão com a versão");
   });
 
   it("três campos: o limite de respostas por dia (1 a 200, padrão 30), desde a 0.7.0 o de conversas novas por dia (0 a 20, padrão 5) e o idioma da transcrição (padrão pt); nenhum secreto (a chave vai para o cofre do sistema, sem campo)", () => {
-    assert.deepEqual(Object.keys(manifesto.user_config), ["WA_LIMITE_DIARIO", "WA_LIMITE_NOVAS_CONVERSAS", "WA_IDIOMA_TRANSCRICAO", "WA_PEDIDOS_DE_HISTORICO_POR_DIA", "WA_CAMINHO_DO_CLAUDE", "WA_PASTA_DO_ROBO", "WA_HORAS_DE_SILENCIO", "WA_LIMITE_DE_AVISOS", "WA_HORAS_PARA_COBRAR", "WA_REGUA_DE_CERTEZA", "WA_ATENDER_DESCONHECIDOS", "WA_LIMITE_NOVAS_ATENDIDAS", "WA_PROTOCOLO"]);
+    assert.deepEqual(Object.keys(manifesto.user_config), ["WA_LIMITE_DIARIO", "WA_LIMITE_NOVAS_CONVERSAS", "WA_IDIOMA_TRANSCRICAO", "WA_PEDIDOS_DE_HISTORICO_POR_DIA", "WA_CAMINHO_DO_CLAUDE", "WA_PASTA_DO_ROBO", "WA_HORAS_DE_SILENCIO", "WA_LIMITE_DE_AVISOS", "WA_HORAS_PARA_COBRAR", "WA_REGUA_DE_CERTEZA", "WA_ATENDER_DESCONHECIDOS", "WA_LIMITE_NOVAS_ATENDIDAS", "WA_PROTOCOLO"]); // 0.30.4: o campo do porteiro (ticket 01) saiu com ele (ticket 02); conferido em v0304-sem-porteiro
     // 0.27.0, ticket 03: o campo do protocolo. Vazio (o padrão) serve as duas eras; "2025" volta a servir só a de 2025.
     const protocolo = manifesto.user_config.WA_PROTOCOLO;
     assert.deepEqual([protocolo.type, protocolo.default, protocolo.required], ["string", "", false]);

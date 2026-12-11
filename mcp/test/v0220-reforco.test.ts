@@ -180,7 +180,7 @@ describe("J1: mensagens seguidas viram um turno só", () => {
     rel.avancar(1_500);
     await esperarTurnos();
     // 0.24.0, ticket 03: a mensagem com citação não entra na janela de junção ("antes" sai sozinha); o que chega com o turno dele em
-    // andamento espera na fila do porteiro e sai junto, depois.
+    // andamento espera na fila da entrada da conversa e sai junto, depois.
     assert.equal(turnosVistos().length, 2, "o 'antes' sozinho e, depois dele, a citada junto com a seguinte");
     const pedidoDe = (i: number) => turnosVistos()[i]!.entrada.split("--- Contexto")[0]!;
     assert.equal((pedidoDe(0).match(/MODO:ok/g) ?? []).length, 1, "o primeiro leva só a sua mensagem");
@@ -282,7 +282,7 @@ describe("J8: \"pare\"", () => {
     assert.equal(turnosVistos().length, 1, "o turno está rodando");
     s.mensagens([dono("MODO:ok segunda na fila", "R2")]);
     await assentar(m!);
-    // 0.24.0, ticket 03: a segunda espera na fila do porteiro (aviso "ficou na fila"), não na do motor.
+    // 0.24.0, ticket 03: a segunda espera na fila da entrada da conversa (aviso "ficou na fila"), não na do motor.
     for (let i = 0; i < 100 && respostas().length === 0; i++) await new Promise((r) => setTimeout(r, 10));
     assert.match(respostas()[0]!.texto!, /fila/);
     await chegar(dono("Pare.", "R3"));

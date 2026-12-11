@@ -4,7 +4,7 @@
 // fora da lista "nunca ler", envio ligado, citação que existe) e de novo no sim. O limite do dia conta cada mensagem
 // como 1 e o lote inteiro tem de caber no que resta. Nada sai sem o sim.
 //
-// O formulário edita a DECISÃO do dono: o "texto" do pedido é o JSON canônico { enviar, mensagens } (ui/edicao.js), que
+// O formulário edita a DECISÃO do dono: o "texto" do pedido é o JSON canônico { enviar, mensagens } (src/edicao.ts), que
 // a volta do formulário monta e o `comTexto` confere: o modelo nunca aprova uma decisão que o dono não viu (a resposta do
 // formulário não é argumento dele). Envio em sequência: cada mensagem tem o "digitando…" de 1 a 3 s do transporte, que
 // faz a pausa entre elas. Um item que falha não derruba os outros; dentro do item, falhou uma mensagem, as seguintes
@@ -12,7 +12,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { lerLote, serializarLote } from "../../ui/edicao.js";
+import { lerLote, serializarLote } from "../edicao.ts";
 import { dataIso } from "../apresentacao.ts";
 import { descricaoCurta } from "../banco.ts";
 import type { EdicaoDeTexto, LeituraDoFormulario, Previa } from "../confirmacao.ts";
@@ -22,7 +22,7 @@ import { marcaDoRascunho } from "../jeito.ts";
 import { pedidoAberto } from "../escrita.ts";
 import { registrarEscrita } from "../respostas.ts";
 import type { Citacao } from "../transporte.ts";
-import { alvoDe, ENVIO_DESLIGADO, LIMITE_DO_TEXTO, participanteDe, participantesDoGrupo, resolverParaEscrever, validarTexto } from "./escrita.ts";
+import { alvoDe, ENVIO_DESLIGADO, LIMITE_DO_TEXTO, paraDe, paraOGrupo, participanteDe, participantesDoGrupo, pertoDoLimite, resolverParaEscrever, validarTexto } from "./escrita.ts";
 import { aprenderComOEnvio, contarDesistencia } from "./jeito.ts";
 
 export const MAXIMO_DE_ITENS_DO_LOTE = 10;
@@ -64,17 +64,20 @@ export function chaveDaMensagem(i: number, k: number, quantas: number): string {
   return quantas === 1 ? `texto_${i + 1}` : `texto_${i + 1}_${k + 1}`;
 }
 
-/** 0.27.0: o esquema do formulário do lote, na ordem das conversas: a caixa e as mensagens de cada uma. */
-export function camposDoLote(conversas: Array<{ alvo: string; propostas: string[] }>): NonNullable<EdicaoDeTexto<unknown>["formulario"]>["campos"] {
+/**
+ * 0.27.0: o esquema do formulário do lote, na ordem das conversas: a caixa e as mensagens de cada uma. 0.31.0, ticket 03:
+ * o título diz a conversa sem id (o número formatado, ou "grupo"); o corpo diz o nome, ao lado do mesmo número de conversa.
+ * Sem descrição nos campos.
+ */
+export function camposDoLote(conversas: Array<{ rotulo: string; propostas: string[] }>): NonNullable<EdicaoDeTexto<unknown>["formulario"]>["campos"] {
   const properties: Record<string, Record<string, unknown>> = {};
-  for (const [i, { alvo, propostas }] of conversas.entries()) {
-    const quem = `Conversa ${i + 1} (${alvo})`;
-    properties[`enviar_${i + 1}`] = { type: "boolean", title: `${quem}: enviar`, description: "Desmarque para não mandar nada a esta conversa.", default: true };
+  for (const [i, { rotulo, propostas }] of conversas.entries()) {
+    const quem = `Conversa ${i + 1} (${rotulo})`;
+    properties[`enviar_${i + 1}`] = { type: "boolean", title: `${quem}: enviar`, default: true };
     for (const [k, proposta] of propostas.entries()) {
       properties[chaveDaMensagem(i, k, propostas.length)] = {
         type: "string",
         title: propostas.length === 1 ? `${quem}: mensagem` : `${quem}: mensagem ${k + 1} de ${propostas.length}`,
-        description: "O que vai é o que estiver neste campo. Pode editar.",
         // Sem `minLength`, como no formulário: o campo de uma conversa desmarcada pode ficar vazio. Vazio marcado é recusado.
         maxLength: LIMITE_DO_TEXTO,
         default: proposta,
@@ -164,7 +167,8 @@ export function registrarLote(server: McpServer, ctx: Contexto): void {
           corpoItens.push({ jid: e.jid, id: banco.idPublico(e.jid), ...(citacao ? { citar: citacao } : {}), propostas: [...item.mensagens] });
           fixos.push({
             alvo: alvoDe(banco, e),
-            ...(e.grupo ? { destaque: `ENVIO PARA GRUPO: ${participantes ? `${participantes} participantes vão receber` : "todos os participantes vão receber (não consegui saber quantos)"}` } : {}),
+            para: paraDe(e),
+            ...(e.grupo ? { destaque: paraOGrupo(participantes, "") } : {}),
           });
           deTerceiros.push({
             ...(nome ? { nome } : {}),
@@ -187,10 +191,8 @@ export function registrarLote(server: McpServer, ctx: Contexto): void {
         texto: textoDaDecisao,
         lote: fixos,
         conteudo_de_terceiros: { lote: deTerceiros },
-        detalhes: [
-          `Respostas hoje: ${hoje} de ${limite}. Este lote usa até ${plural(total, "mensagem", "mensagens")}.`,
-          "Cada mensagem aparece como “digitando…” por 1 a 3 s antes de sair, uma depois da outra. Você não aparece online.",
-        ],
+        // 0.31.0, ticket 03: o limite do dia só quando o lote chega perto dele; saiu o "digitando…" (mecanismo).
+        detalhes: pertoDoLimite(hoje + total, limite),
         botao: `Enviar todas (${corpoItens.length})`,
       };
       const corpo: CorpoDoLote = { itens: corpoItens, enviar: corpoItens.map(() => true), finais: propostas.map((p) => [...p]) };
@@ -215,11 +217,11 @@ export function registrarLote(server: McpServer, ctx: Contexto): void {
 
       // 0.27.0, ticket 03: o formulário do app. Esquema plano (o SDK não agrupa): por conversa, a caixa `enviar_N`, marcada,
       // e um campo por mensagem, preenchido (`texto_N`; `texto_N_K` quando a conversa tem mais de uma). Os títulos dizem de
-      // que conversa é cada campo pelo alvo, que o servidor monta (nunca o nome que a pessoa escolheu, que é dado de
+      // que conversa é cada campo pelo número formatado ou "grupo" (0.31.0: sem o id), que o servidor monta (nunca o nome que a pessoa escolheu, que é dado de
       // terceiro e fica no corpo). A volta vira a mesma decisão canônica do formulário ({ enviar, mensagens }), e o
       // `comTexto` confere o resto (número de mensagens, tamanho, vazio).
       const formulario: NonNullable<EdicaoDeTexto<CorpoDoLote>["formulario"]> = {
-        campos: camposDoLote(corpoItens.map((item, i) => ({ alvo: fixos[i]!.alvo, propostas: item.propostas }))),
+        campos: camposDoLote(corpoItens.map((item, i) => ({ rotulo: fixos[i]!.para?.grupo ? "grupo" : (fixos[i]!.para?.numero ?? "sem número"), propostas: item.propostas }))),
         ler: (campos): LeituraDoFormulario => {
           const enviar: boolean[] = [];
           const finais: string[][] = [];

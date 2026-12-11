@@ -4,11 +4,11 @@
 - **Falha de segurança?** Não abra issue: veja [SECURITY.md](SECURITY.md).
 - **Quer mandar mudança?** Abra um pull request pequeno, com uma mudança só, e diga o porquê. Atualize o CHANGELOG.md.
 
-Exemplos e testes usam só dados fictícios (`example.com`, `+55 11 90000-0000`, nomes como Ana e Beto). Nunca cole conversa, número ou QR de verdade.
+Exemplos e testes usam só dados fictícios (`example.com`, `+55 11 90000-0000`, nomes como Ana e Beto). Nunca cole conversa, número, código de pareamento ou credencial de verdade (as de `mcp/test/fixtures/` são de um aparelho falso).
 
 ## Para quem desenvolve
 
-O código está em [`mcp/`](mcp/), em TypeScript, com mais de 1.500 testes que não usam a rede. [`FICHA.md`](FICHA.md) tem a especificação e os desvios de cada versão. Dentro de `mcp/`:
+O código está em [`mcp/`](mcp/), em TypeScript, com quase 1.500 testes que não usam a rede. [`FICHA.md`](FICHA.md) tem a especificação e os desvios de cada versão. Dentro de `mcp/`:
 
 - `npm test` e `npm run typecheck`;
 - `npm run pack`: gera `whatsapp-pessoal.mcpb`. Antes do build, `scripts/nativos.mjs` baixa uma vez (com `npm pack`, para `mcp/nativo/`, fora do git) os motores de transcrição `@fugood/node-whisper-<sistema>-<arch>@1.2.0-rc.2`, confere a integridade (sha512) e o sha256 de cada `index.node` e os põe em `mcpb/server/nativo/`;

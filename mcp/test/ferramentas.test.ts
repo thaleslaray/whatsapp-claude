@@ -49,15 +49,15 @@ async function cenario(): Promise<void> {
 }
 
 describe("ferramentas", () => {
-  it("são as da Fase 1, da Fase 2 e da 0.7.0, com instruções em pt-BR", async () => {
+  it("são as da Fase 1, da Fase 2 e da 0.7.0, com instruções em pt-BR (0.31.0: sem as do cartão do pareamento)", async () => {
     m = await montar({ pareada: false });
     await comCliente(async (c) => {
       const nomes = (await c.listTools()).tools.map((t) => t.name).sort();
       assert.deepEqual(nomes, [
-        "wa_abrir_midia", "wa_agendar", "wa_agendas", "wa_anotar", "wa_apagar", "wa_aprender", "wa_atendente_conversa", "wa_atendente_memoria", "wa_atender", "wa_atualizar_contatos", "wa_bloquear_conversas", "wa_buscar", "wa_buscar_historico", "wa_calibrar", "wa_cancelar",
-        "wa_cancelar_pedido", "wa_cobrar_resposta", "wa_como_eu_respondi", "wa_conferir_rascunho", "wa_confirmar", "wa_confirmar_tela", "wa_desagendar", "wa_desconectar", "wa_edicoes_dos_rascunhos", "wa_editar", "wa_enquete", "wa_entregar_resumo_de_insights", "wa_enviar_arquivo", "wa_envio", "wa_escolher_grupos",
-        "wa_esquecer", "wa_estado", "wa_estado_pareamento_tela", "wa_estado_pedido_tela", "wa_exemplos_do_meu_jeito", "wa_ficha", "wa_iniciar_conversa", "wa_jeito_conversa", "wa_leitor_conversa", "wa_ler_conversa", "wa_listar_conversas", "wa_listar_grupos", "wa_marcar_resumo", "wa_memoria", "wa_meu_jeito", "wa_modo_do_grupo", "wa_novidades_dos_insights", "wa_papel_no_grupo", "wa_parear",
-        "wa_pausar_agenda", "wa_perguntar_ao_leitor", "wa_preferencias_de_aviso", "wa_propor_mensagem", "wa_qr", "wa_reagir", "wa_responder", "wa_responder_ao_dono", "wa_responder_lote", "wa_robo", "wa_sala", "wa_sala_conversa", "wa_sala_memoria", "wa_transcrever", "wa_ver_ficha",
+        "wa_abrir_midia", "wa_agendar", "wa_agendas", "wa_anotar", "wa_apagar", "wa_aprender", "wa_atendente_conversa", "wa_atendente_memoria", "wa_atender", "wa_atualizar_contatos", "wa_bloquear_conversas", "wa_buscar", "wa_buscar_historico", "wa_calibrar",
+        "wa_cobrar_resposta", "wa_como_eu_respondi", "wa_conferir_rascunho", "wa_desagendar", "wa_desconectar", "wa_edicoes_dos_rascunhos", "wa_editar", "wa_enquete", "wa_entregar_resumo_de_insights", "wa_enviar_arquivo", "wa_envio", "wa_escolher_grupos",
+        "wa_esquecer", "wa_estado", "wa_exemplos_do_meu_jeito", "wa_ficha", "wa_iniciar_conversa", "wa_jeito_conversa", "wa_leitor_conversa", "wa_ler_conversa", "wa_listar_conversas", "wa_listar_grupos", "wa_marcar_resumo", "wa_memoria", "wa_meu_jeito", "wa_modo_do_grupo", "wa_novidades_dos_insights", "wa_papel_no_grupo", "wa_parear",
+        "wa_pausar_agenda", "wa_perguntar_ao_leitor", "wa_preferencias_de_aviso", "wa_propor_mensagem", "wa_reagir", "wa_responder", "wa_responder_ao_dono", "wa_responder_lote", "wa_robo", "wa_sala", "wa_sala_conversa", "wa_sala_memoria", "wa_transcrever", "wa_ver_ficha",
       ]);
       const instrucoes = c.getInstructions() ?? "";
       assert.match(instrucoes, /O que NÃO dá para fazer/);

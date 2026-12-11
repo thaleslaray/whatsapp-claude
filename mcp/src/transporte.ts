@@ -1845,7 +1845,7 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
     return r.message;
   }
 
-  /** Marcas do pareamento em andamento, para o cartão saber em que etapa está. */
+  /** Marcas do pareamento em andamento, para o estado dizer em que etapa está. */
   const marcasDoPareamento = (): Partial<EstadoDaConexao> => (pareando ? { pareando: true, ...(qrLido ? { qr_lido: true } : {}) } : {});
 
   function conectar(): void {
@@ -1867,7 +1867,9 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       // só quando o dono pede (wa_buscar_historico, experimental): a resposta ON_DEMAND passa por aqui e depois pelo
       // receberHistoricoSobDemanda, que só guarda o que este processo pediu.
       shouldSyncHistoryMessage: (n) => n.syncType !== proto.HistorySync.HistorySyncType.FULL,
-      markOnlineOnConnect: false, // Nod whatsapp.ts:335: nunca aparece online
+      // Nod whatsapp.ts:335: nunca aparece online. A Baileys 7.2.1 (#3088) fechou o furo em que um creds.update sem nome
+      // mandava presença sem atributo, lida como "disponível" (a conta aparecia online e o celular parava de notificar).
+      markOnlineOnConnect: false,
       emitOwnEvents: false, // Nod whatsapp.ts:336
       // Desvio do Nod (whatsapp.ts:337 usa 0): ver PEDIDOS_DE_REENVIO.
       maxMsgRetryCount: PEDIDOS_DE_REENVIO,
@@ -2088,11 +2090,12 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       }
       else if (update.qr) {
         if (!pareando) {
-          // Sessão guardada que pede QR = sessão que não vale mais. QR só aparece no cartão de pareamento.
+          // Sessão guardada que pede QR = sessão que não vale mais (o pareamento só acontece pedido, pelo wa_parear).
           parar("parado", `A sessão guardada não foi aceita e o WhatsApp pediu um QR novo. ${PAREAR_DE_NOVO}`);
           return;
         }
-        // O QR nunca sai em log nem em erro: só o cartão de pareamento o desenha (wa_estado_pareamento_tela).
+        // O QR nunca sai em log nem em erro. 0.31.0: nem é mostrado (o pareamento é só por código; o QR da Baileys só
+        // marca a hora de pedir o código).
         registrarSegredo(update.qr);
         if (numeroDoCodigo) {
           // 0.21.0: pareamento por código. O pedido do código só vale depois do primeiro QR (a conexão já está pronta).
@@ -2102,7 +2105,7 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
             estado = { situacao: "conectando", ...marcasDoPareamento() };
             const pedir = atual.requestPairingCode;
             if (typeof pedir !== "function") {
-              parar("parado", "Esta versão da biblioteca não pede código de pareamento. Use o QR.");
+              parar("parado", "Esta versão da biblioteca não pede código de pareamento.");
               return;
             }
             void Promise.resolve()
@@ -2114,7 +2117,7 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
                 },
                 (erro) => {
                   avisar("o código de pareamento não veio", erro);
-                  if (!fechado && socket === atual) parar("parado", "O WhatsApp não devolveu o código de pareamento. Confira o número (com DDI e DDD) ou use o QR.");
+                  if (!fechado && socket === atual) parar("parado", "O WhatsApp não devolveu o código de pareamento. Confira o número (com DDI e DDD) e tente de novo.");
                 },
               );
           }
@@ -2311,7 +2314,8 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
   return {
     estado() {
       const { qr: _qr, ...semQr } = estado;
-      // O QR só sai pelo cartão de pareamento (wa_estado_pareamento_tela); quem mostra ao modelo nunca o copia.
+      // O QR fica no estado só no modo QR do transporte (o servidor só pareia por código desde a 0.31.0); quem mostra ao
+      // modelo nunca o copia.
       return estado.situacao === "aguardando_qr" ? { ...semQr, qr: estado.qr! } : semQr;
     },
     iniciar,

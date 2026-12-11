@@ -123,11 +123,13 @@ describe("o turno: o Claude Code simulado, com o que ele pode e não pode", () =
     const permitidas = depois("--allowedTools", []).map((n) => n.replace("mcp__wa__", ""));
     const negadas = depois("--disallowedTools", []).map((n) => n.replace("mcp__wa__", ""));
     assert.deepEqual([...permitidas].sort(), [...FERRAMENTAS_DO_AVISO].sort());
-    for (const escrita of ["wa_responder", "wa_responder_lote", "wa_iniciar_conversa", "wa_enviar_arquivo", "wa_enquete", "wa_reagir", "wa_editar", "wa_apagar", "wa_confirmar", "wa_confirmar_tela", "wa_envio", "wa_robo", "wa_desconectar", "wa_parear", "wa_escolher_grupos", "wa_bloquear_conversas", "wa_abrir_midia"]) {
+    for (const escrita of ["wa_responder", "wa_responder_lote", "wa_iniciar_conversa", "wa_enviar_arquivo", "wa_enquete", "wa_reagir", "wa_editar", "wa_apagar", "wa_envio", "wa_robo", "wa_desconectar", "wa_parear", "wa_escolher_grupos", "wa_bloquear_conversas", "wa_abrir_midia"]) {
       assert.ok(!permitidas.includes(escrita), `${escrita} não pode ser permitida`);
       assert.ok(negadas.includes(escrita), `${escrita} tem de estar na lista de negadas`);
     }
     for (const leitura of ["wa_ler_conversa", "wa_buscar", "wa_memoria", "wa_responder_ao_dono"]) assert.ok(permitidas.includes(leitura), leitura);
+    // 0.31.0: as ferramentas do cartão do pareamento saíram do servidor: nem permitidas, nem negadas (não existem).
+    for (const fora of ["wa_confirmar", "wa_confirmar_tela", "wa_cancelar", "wa_qr"]) assert.ok(!permitidas.includes(fora) && !negadas.includes(fora), fora);
     assert.ok(permitidas.every((p) => !negadas.includes(p)), "nenhuma está nas duas listas");
   });
 

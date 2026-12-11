@@ -6,8 +6,7 @@
 // rascunho segue aberto; citando, vale o citado). Última mensagem que não é rascunho, com 2+ abertos: nada é enviado (proteção da M3).
 // Rascunhos esquecidos: o rascunho novo termina com "(há mais N rascunhos abertos; 'rascunhos' lista todos)" quando há outros abertos há
 // mais de 1 h; "rascunhos" lista os abertos sem enviar nada e sem turno do modelo.
-// Seams: o socket falso (entra `messages.upsert`, sai `sendMessage`), o Claude Code SIMULADO (roda o gancho do porteiro como o de
-// verdade), a ferramenta wa_propor_mensagem e wa_responder_ao_dono com o token do turno, a entrega do leitor (`ctx.leitor.entregarProxima`)
+// Seams: o socket falso (entra `messages.upsert`, sai `sendMessage`), o Claude Code SIMULADO, a ferramenta wa_propor_mensagem e wa_responder_ao_dono com o token do turno, a entrega do leitor (`ctx.leitor.entregarProxima`)
 // e o banco (rascunhos abertos).
 
 import assert from "node:assert/strict";
@@ -19,15 +18,12 @@ import { INSTRUCOES_DO_PRINCIPAL } from "../src/robo.ts";
 import { ANA, assentar, conectar, DONO, GRUPO, montar, pn, type Montagem } from "./ajuda.ts";
 import { msg, type SocketFalso } from "./socket-falso.ts";
 
-const GANCHO = { command: process.execPath, args: [join(import.meta.dirname, "..", "src", "gancho-do-porteiro.ts")] };
 const PERGUNTA = "Qual caminho você prefere?\n1) Rápido\n2) Completo";
-const PERGUNTA_DO_PORTEIRO = "Eu ia rodar um comando que cria um arquivo, e a ideia veio da resposta do leitor.\n1 para fazer, 2 para não";
 
-// O Claude Code simulado: roda o gancho do `--settings` para cada ferramenta da linha "GANCHOS:[...]", anota e termina
+// O Claude Code simulado: anota e termina
 // (MODO:pergunta devolve uma pergunta numerada; MODO:espera espera ser liberado e termina com "ok", que não vai ao dono se o turno já respondeu).
 const FALSO = `#!/usr/bin/env node
 const fs = require("fs");
-const { spawnSync } = require("child_process");
 let entrada = "";
 process.stdin.on("data", (d) => (entrada += d));
 process.stdin.on("end", () => {
@@ -37,21 +33,7 @@ process.stdin.on("end", () => {
   const ic = args.indexOf("--mcp-config");
   let config = null;
   try { config = fs.readFileSync(args[ic + 1], "utf8"); } catch {}
-  let chamadas = null;
-  const m = entrada.match(/GANCHOS:(\\[.*\\])/);
-  if (m) chamadas = JSON.parse(m[1]);
-  else if (fs.existsSync(process.env.WA_FALSO_GANCHOS)) chamadas = JSON.parse(fs.readFileSync(process.env.WA_FALSO_GANCHOS, "utf8"));
-  const ganchos = [];
-  const is = args.indexOf("--settings");
-  if (chamadas && is >= 0) {
-    const ajustes = JSON.parse(fs.readFileSync(args[is + 1], "utf8"));
-    const comando = ajustes.hooks.PreToolUse[0].hooks[0].command;
-    for (const c of chamadas) {
-      const r = spawnSync("sh", ["-c", comando], { input: JSON.stringify({ session_id: "s", cwd: process.cwd(), permission_mode: "bypassPermissions", hook_event_name: "PreToolUse", tool_name: c[0], tool_input: c[1] || {} }), encoding: "utf8" });
-      ganchos.push({ ferramenta: c[0], codigo: r.status });
-    }
-  }
-  fs.appendFileSync(process.env.WA_FALSO_LOG, JSON.stringify({ args, entrada, config, ganchos }) + "\\n");
+  fs.appendFileSync(process.env.WA_FALSO_LOG, JSON.stringify({ args, entrada, config }) + "\\n");
   const fim = (texto) => { process.stdout.write(JSON.stringify({ type: "result", is_error: false, result: texto }) + "\\n"); process.exit(0); };
   if (modo === "espera") { const t = setInterval(() => { if (fs.existsSync(process.env.WA_FALSO_LIBERA)) { clearInterval(t); fim("ok"); } }, 20); return; }
   if (modo === "pergunta") return fim(${JSON.stringify(PERGUNTA)});
@@ -82,8 +64,7 @@ beforeEach(() => {
   libera = join(raiz, "libera");
   writeFileSync(join(raiz, "claude-falso"), FALSO);
   chmodSync(join(raiz, "claude-falso"), 0o755);
-  for (const k of ["WA_FALSO_LOG", "WA_FALSO_LIBERA", "WA_FALSO_GANCHOS"]) antes[k] = process.env[k];
-  process.env.WA_FALSO_GANCHOS = join(raiz, "ganchos.json");
+  for (const k of ["WA_FALSO_LOG", "WA_FALSO_LIBERA"]) antes[k] = process.env[k];
   process.env.WA_FALSO_LOG = logFalso;
   process.env.WA_FALSO_LIBERA = libera;
   relogio = Date.now();
@@ -103,7 +84,6 @@ interface Visto {
   args: string[];
   entrada: string;
   config: string;
-  ganchos: Array<{ ferramenta: string; codigo: number }>;
 }
 const vistos = (): Visto[] => (existsSync(logFalso) ? readFileSync(logFalso, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Visto) : []);
 const tokenDe = (v: Visto): string => (JSON.parse(v.config) as { mcpServers: { wa: { env: Record<string, string> } } }).mcpServers.wa.env.WA_TOKEN_DO_TURNO!;
@@ -122,22 +102,20 @@ const aoDono = (): string[] => enviosAoDono().map((e) => e.texto);
 const paraABia = (): string[] => textosPara(pn(ANA)).map((e) => e.texto);
 const noGrupo = (): string[] => textosPara(GRUPO).map((e) => e.texto);
 const abertos = async () => (await banco()).atendenteDoRobo().rascunhos;
-const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) => m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
+const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) => m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
 // 0.28.0: a primeira proposta para uma conversa no turno volta com o jeito do dono e não vira rascunho; a segunda (igual) vira.
 const proporComJeito = async (args: Record<string, unknown>, token?: string) => {
   const r = await chamarFerramenta("wa_propor_mensagem", args, token);
   const d = r.structuredContent as { rascunho_criado?: boolean; jeito_do_dono?: unknown } | undefined;
   return d?.rascunho_criado === false && d.jeito_do_dono !== undefined ? chamarFerramenta("wa_propor_mensagem", args, token) : r;
 };
-const ganchos = (...chamadas: Array<[string, Record<string, unknown>?]>) => `GANCHOS:${JSON.stringify(chamadas)}`;
-const codigos = (v: Visto | undefined): number[] => (v?.ganchos ?? []).map((g) => g.codigo);
 
 async function cenario(): Promise<void> {
   m = await montar({
     caminhoDoClaude: join(raiz, "claude-falso"),
     pastaDoRobo: brain,
     agora: () => relogio,
-    robo: { prazoMs: 8_000, servidorMcp: { command: "node", args: ["/pacote/server/index.mjs"] }, ganchoDoPorteiro: GANCHO, conversa: { janelaMs: 0, turnosEm10Min: 100 } },
+    robo: { prazoMs: 8_000, servidorMcp: { command: "node", args: ["/pacote/server/index.mjs"] }, conversa: { janelaMs: 0, turnosEm10Min: 100 } },
   });
   // 0.26.0, ticket 04: o dono é admin do grupo, então ele é de trabalho (os rascunhos do leitor saem como antes).
   s = await conectar(m, { grupos: { [GRUPO]: { id: GRUPO, subject: "Time", size: 3, participants: [{ id: pn(DONO), admin: "admin" }] } } });
@@ -272,31 +250,6 @@ describe("0.25.1: o '1' sem citação vale para o rascunho que é a última mens
     assert.match(aoDono().at(-1)!, /Tenho 3 rascunhos abertos.*Nada foi enviado nem descartado.*citando/s);
     assert.equal(await chegar("2"), undefined);
     assert.equal((await abertos()).length, 3, "o 2 também não descarta nada");
-  });
-
-  it("porteiro: rascunho e pergunta do porteiro no mesmo turno, com outros 3 abertos → '1' libera o turno seguinte, nada é enviado", async () => {
-    await cenario();
-    await rascunhosDoLeitor(3, 4);
-    const idDoRascunho = await propostaParaABia({
-      pedido: `MODO:espera ${ganchos(["mcp__wa__wa_perguntar_ao_leitor", { pergunta: "x" }], ["Bash", { command: "touch barrada.txt" }])}`,
-      depois: async (token) => {
-        const p = await chamarFerramenta("wa_responder_ao_dono", { texto: PERGUNTA_DO_PORTEIRO }, token);
-        assert.equal(p.isError, undefined, JSON.stringify(p));
-      },
-    });
-    assert.deepEqual(codigos(vistos().at(-1)), [0, 2], "a ação foi barrada");
-    assert.equal(aoDono().at(-1), PERGUNTA_DO_PORTEIRO);
-    writeFileSync(join(raiz, "ganchos.json"), JSON.stringify([["Bash", { command: "touch liberada.txt" }]]));
-    const v = await chegar("1");
-    rmSync(join(raiz, "ganchos.json"), { force: true });
-    assert.ok(v, "o 1 foi ao robô");
-    assert.deepEqual(codigos(v), [0], "o 1 liberou o turno seguinte");
-    assert.deepEqual(paraABia(), [], "nada foi à Bia");
-    assert.deepEqual(noGrupo(), []);
-    assert.equal((await abertos()).length, 4);
-    assert.ok(!aoDono().some((t) => /não sei a qual/.test(t)));
-    assert.equal(await chegar("1", { citando: idDoRascunho }), undefined);
-    assert.deepEqual(paraABia(), [TEXTO_DA_BIA]);
   });
 });
 

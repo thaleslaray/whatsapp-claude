@@ -2,6 +2,23 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.31.0 (11/12/2026)
+
+- **Sem telas, só formulário.** A última tela desenhada dentro da conversa, a do QR do pareamento, saiu. Parear agora é só pelo **código de 8 letras**, na aba Code: o formulário mostra o aviso de risco e o número (já preenchido se você disse), e a resposta traz o código e onde digitar no celular. O estado mostra o código enquanto ele vale. Saíram o QR, o cartão e as ferramentas `wa_confirmar`, `wa_cancelar` e `wa_qr`, com a biblioteca de telas e a de QR (o pacote ficou menor).
+- **Formulários enxutos:** só para quem, o quê e o aviso que muda a decisão (sem volta, grupo com quantos recebem, conversa nova, perto do limite do dia). Saíram os ids, as explicações de como funciona e a linha "vale por". A mensagem de outra pessoa aparece numa linha só, entre aspas.
+- **30 minutos para responder** ao formulário (antes 10). Resposta que chega depois não faz nada, e o Claude diz que o pedido venceu.
+- **Leituras longas chegam inteiras ao Claude Code** (ler uma conversa, a sala, o jeito, o leitor de grupos e as memórias do atendente e da sala), até 200 mil caracteres, em vez de virar arquivo.
+- **Baileys 7.2.1:** conserta a conta "nunca online" que às vezes aparecia online e fazia o celular parar de notificar, a citação que podia sumir no celular em conversa 1:1, o reenvio recusado (479) e o envio que falhava por um aparelho antigo de um contato. Figurinha com som passa a chegar. O login guardado continua valendo, sem parear de novo.
+- **Enquete nova:** enquetes com data de término ou votantes ocultos passam a ser lidas, com os votos somados.
+- Peça do MCP na 2.5.0, com a telemetria desligada.
+- Dois pedidos de pareamento abertos ao mesmo tempo com números diferentes: o sim do segundo não devolve mais o código do primeiro.
+
+## 0.30.4 (11/12/2026)
+
+- **Porteiro removido:** a trava que, desde a 0.25.0, barrava as ações do robô depois de ler conteúdo de fora (e pedia o "1") saiu do produto. Saem o gancho dos turnos, o "aceso até nova conversa", a liberação pelo "1"/"sim" dele, o recado das agendas, as barreiras no modo e no papel do grupo, a linha "veio de" nos rascunhos e o bloco `porteiro` do estado. O campo "Porteiro do robô", criado e retirado nesta mesma versão, não chegou a ser publicado.
+- O formulário de ligar o robô diz o risco: um texto de fora com uma ordem escondida pode levar o robô a agir sem perguntar.
+- Continua: mensagem para outra pessoa só como rascunho, com o "1"; os turnos do atendente, da sala, dos leitores e dos avisos fechados; a agenda sem passar grupo para trabalho nem mexer no papel.
+
 ## 0.30.3 (10/12/2026)
 
 - Teste da caixa-preta passa também no Linux (a release automática roda testes no GitHub). A extensão não mudou.

@@ -169,7 +169,8 @@ describe("o conteúdo da skill segue a spec 0.29.0", () => {
     const passos = [...SKILL_MD.matchAll(/^### Passo (\d)\. (.+)$/gm)].map((m) => [Number(m[1]), m[2]!] as const);
     assert.deepEqual(passos.map(([n]) => n), [1, 2, 3, 4, 5, 6, 7]);
     const titulos = passos.map(([, t]) => t.toLowerCase());
-    for (const [i, palavra] of ["claude code", "qr", "grupos", "envio", "teste", "robô", "pedidos"].entries()) assert.ok(titulos[i]!.includes(palavra), `passo ${i + 1}: ${titulos[i]}`);
+    // 0.31.0: o passo 2 é o pareamento pelo código (antes, pelo QR).
+    for (const [i, palavra] of ["claude code", "código", "grupos", "envio", "teste", "robô", "pedidos"].entries()) assert.ok(titulos[i]!.includes(palavra), `passo ${i + 1}: ${titulos[i]}`);
     const blocos = SKILL_MD.split(/^### Passo \d\. /m).slice(1);
     for (const [i, bloco] of blocos.entries()) assert.match(bloco, /\*\*Como conferir:\*\*/, `passo ${i + 1} sem "Como conferir"`);
   });
@@ -184,19 +185,33 @@ describe("o conteúdo da skill segue a spec 0.29.0", () => {
     assert.match(SKILL_MD, /\*\*Leia o estado primeiro\.\*\*[^\n]*`wa_estado`[^\n]*primeiro passo que ainda falta/);
   });
 
-  it("regra 2: nada muda sem o formulário ou o cartão, e nunca chama wa_confirmar por conta própria", () => {
+  it("regra 2: nada muda sem o formulário (0.31.0: o pareamento também; sem cartão, QR nem wa_confirmar)", () => {
     assert.match(SKILL_MD, /\*\*Nunca contorne uma confirmação\.\*\*/);
-    assert.match(SKILL_MD, /Nunca chame `wa_confirmar` por conta própria/);
-    assert.match(SKILL_MD, /Nunca peça o código/);
-    // Nenhuma ferramenta só do cartão é ensinada ao modelo.
-    for (const so_do_cartao of ["wa_confirmar_tela", "wa_cancelar_pedido", "wa_estado_pedido_tela", "wa_estado_pareamento_tela"]) assert.ok(!SKILL_MD.includes(so_do_cartao), so_do_cartao);
+    assert.match(SKILL_MD, /passa pelo formulário do app, e quem decide é o aluno/);
+    assert.match(SKILL_MD, /Não existe frase de confirmação pelo chat: nunca confirme no lugar dele/);
+    // Nenhuma ferramenta do cartão (que saiu com a tela) é ensinada ao modelo.
+    for (const so_do_cartao of ["wa_confirmar", "wa_cancelar", "wa_qr", "_tela", "aguardando_qr", "este_app.cartao"]) assert.ok(!SKILL_MD.includes(so_do_cartao), so_do_cartao);
+    // O QR e o cartão só aparecem na frase que diz que não existem.
+    assert.doesNotMatch(SKILL_MD.replace("Não existe QR nem cartão.", ""), /\bQR\b|cartão/);
   });
 
-  it("regra 3: riscos honestos e curtos (não oficial, acesso total, porteiro)", () => {
+  it("passo 2 (0.31.0): o pareamento pelo código, com o número no formulário e o código na resposta", () => {
+    const passo2 = SKILL_MD.split(/^### Passo \d\. /m)[2]!;
+    assert.match(passo2, /^Parear pelo código/);
+    assert.match(passo2, /`wa_parear`/);
+    assert.match(passo2, /passe em `numero`/);
+    assert.match(passo2, /código de 8 letras/);
+    assert.match(passo2, /Conectar com número de telefone/);
+    assert.match(passo2, /5 minutos/);
+    assert.match(passo2, /`pareamento`/);
+  });
+
+  it("regra 3: riscos honestos e curtos (não oficial, acesso total, ordem escondida em texto de fora; 0.30.4: sem porteiro)", () => {
     assert.match(SKILL_MD, /\*\*não oficial\*\*/);
     assert.match(SKILL_MD, /banimento/);
     assert.match(SKILL_MD, /\*\*acesso total ao computador\*\*/);
-    assert.match(SKILL_MD, /\*\*porteiro\*\*/i);
+    assert.match(SKILL_MD, /\*\*ordem escondida\*\*/);
+    assert.ok(!/porteiro/i.test(SKILL_MD), "0.30.4: o porteiro saiu do produto");
   });
 });
 

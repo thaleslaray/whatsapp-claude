@@ -14,11 +14,11 @@
 //     1. dono -> cliente: {v:1, desafio: nD}
 //     2. cliente -> dono: {desafio: nC, prova: HMAC(k, "cliente|nD|nC")}
 //     3. dono -> cliente: {prova: HMAC(k, "dono|nC|nD")}   (o cliente confere: protege contra um pipe falso)
-//     4. cliente -> dono: {ferramenta, argumentos, temTela}; dono -> cliente: {resultado} ou {erro}. Um pedido por conexão.
+//     4. cliente -> dono: {ferramenta, argumentos, ...}; dono -> cliente: {resultado} ou {erro}. Um pedido por conexão.
 //   O dono não manda nada além do desafio antes de conferir a prova; prova errada fecha, sem dizer por quê. Comparação
 //   em tempo constante (timingSafeEqual).
-// - JSON delimitado por linha. Mensagem de até 2 MB, aperto de mão em até 5 s, pedido em até 90 s (o wa_confirmar de um
-//   pareamento espera o QR por 20 s; o wa_responder mostra "digitando"), no máximo 8 conexões ao mesmo tempo.
+// - JSON delimitado por linha. Mensagem de até 2 MB, aperto de mão em até 5 s, pedido em até 90 s (o sim do wa_parear
+//   espera o código de pareamento por até 20 s; o wa_responder mostra "digitando"), no máximo 8 conexões ao mesmo tempo.
 //   Erro de protocolo nunca derruba o processo. Nada do canal (nonces, provas, conteúdo) vai para log.
 
 import type { CallToolResult } from "@modelcontextprotocol/server";
@@ -37,11 +37,14 @@ export interface RetornoDoFormulario {
   respostas?: Record<string, unknown>;
 }
 
-/** O que o leitor manda: a ferramenta, os argumentos (já validados do lado dele; o dono valida de novo) e se o cliente MCP dele mostra cartões (o do pareamento). */
+/**
+ * O que o leitor manda: a ferramenta e os argumentos (já validados do lado dele; o dono valida de novo). 0.31.0: sem o
+ * `temTela` (se o cliente do leitor mostrava cartões): a tela saiu, e um campo a mais ou a menos não atrapalha a outra
+ * versão (o dono de antes o lê como `false`).
+ */
 export interface PedidoDoCanal {
   ferramenta: string;
   argumentos: unknown;
-  temTela: boolean;
   /** 0.27.0: o cliente MCP do leitor declarou formulário. */
   temFormulario?: boolean;
   /** 0.27.0: a volta do formulário que o cliente do leitor devolveu (o pedido vive no dono). */
@@ -329,7 +332,6 @@ export class ServidorDoCanal {
           resultado: await this.#executar({
             ferramenta: pedido.ferramenta,
             argumentos: pedido.argumentos ?? {},
-            temTela: pedido.temTela === true,
             ...(pedido.temFormulario === true ? { temFormulario: true } : {}),
             ...(formulario ? { formulario } : {}),
             ...(typeof pedido.token === "string" && pedido.token.length <= 64 ? { token: pedido.token } : {}),

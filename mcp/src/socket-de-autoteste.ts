@@ -2,13 +2,16 @@
 // Só é usado com `WA_TESTE_SOCKET=falso`, que vale SÓ junto com a trava de teste (WA_TESTE_CHAVE + WA_DADOS_DIR,
 // ver config.ts), como o IG_GRAPH_BASE do Instagram. Fora dela o servidor nem sobe.
 //
-// Não abre conexão nenhuma: não usa rede, nem WebSocket, nem DNS. Ao ser criado (só depois do clique no cartão do
-// wa_parear) dispara "conectando" e um QR FALSO, que não é QR do WhatsApp e não pareia nada; serve para o autoteste
-// conferir que o caminho do pareamento e o desenho do QR funcionam dentro do pacote.
+// Não abre conexão nenhuma: não usa rede, nem WebSocket, nem DNS. Ao ser criado (só depois do sim do dono no formulário
+// do wa_parear) dispara "conectando" e um QR FALSO, que não é QR do WhatsApp e não pareia nada: é o sinal de que a
+// conexão está pronta para pedir o código. 0.31.0, ticket 01: o pareamento é só por código, e o pedido do código
+// (`requestPairingCode`) devolve um código FALSO (CODIGO_DO_AUTOTESTE), sem rede; serve para o autoteste e o teste das
+// duas eras conferirem o caminho do pareamento dentro do servidor de verdade.
 //
-// 0.6.0: "leitura" simulada do QR, para o autoteste provar o pareamento e uma resposta pela SEGUNDA cópia do servidor
-// (a leitora, que repassa ao dono pelo canal). O autoteste cria o arquivo `autoteste-qr-lido` na pasta de dados de
-// TESTE; o socket que mostrou o QR vê o arquivo e faz o que a Baileys faz no pair-success (isNewLogin, credenciais com
+// 0.6.0: "leitura" simulada do QR (0.31.0: o código "digitado" no celular), para o autoteste provar o pareamento e uma
+// resposta pela SEGUNDA cópia do servidor (a leitora, que repassa ao dono pelo canal). O autoteste cria o arquivo
+// `autoteste-qr-lido` na pasta de dados de TESTE (o nome ficou o de antes); o socket que pediu o código vê o arquivo e faz
+// o que a Baileys faz no pair-success (isNewLogin, credenciais com
 // um `me` falso, fecha com 515 para reiniciar). O socket seguinte, com o arquivo lá, abre a "conexão", entrega UMA
 // mensagem falsa de um número falso e aceita enviar, devolvendo só o id (nada sai: não há rede).
 //
@@ -28,6 +31,9 @@ import type { CriarSocket, SocketWa } from "./transporte.ts";
 
 /** O texto do QR falso: o prefixo deixa claro em qualquer lugar que não é de verdade. */
 export const QR_DO_AUTOTESTE = "AUTOTESTE-NAO-E-QR-DO-WHATSAPP,nao-pareia-nada";
+
+/** 0.31.0: o código de pareamento falso (8 letras, como o do WhatsApp; não pareia nada). */
+export const CODIGO_DO_AUTOTESTE = "TESTEAUT";
 
 /** O número e o `me` falsos do autoteste (não existem no WhatsApp). */
 export const DONO_DO_AUTOTESTE = { id: "5511900000000:1@s.whatsapp.net", name: "Autoteste" };
@@ -91,6 +97,11 @@ class SocketDeAutoteste {
 
   get user() {
     return this.#user;
+  }
+
+  /** 0.31.0: o pedido do código de pareamento, sem rede: o código falso. */
+  async requestPairingCode(_numero: string): Promise<string> {
+    return CODIGO_DO_AUTOTESTE;
   }
 
   #verSeLeu(): void {

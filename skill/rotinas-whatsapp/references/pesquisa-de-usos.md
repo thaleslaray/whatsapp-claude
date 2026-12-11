@@ -43,7 +43,7 @@ Todos com envio automático ou sem conferência. São o motivo das regras da ski
 | O que aconteceu | Lição | Fonte |
 |---|---|---|
 | O agente respondeu a um amigo com uma frase de outra conversa | Nada sai sem aprovação | [sveder.com](https://sveder.com/blog/oh-no-he-is-onto-us-why-my-agent-cant-have-whatsapp-anymore/) |
-| Bot sem filtro respondeu em todos os grupos; o autor foi removido de grupos | Grupo só com escolha explícita e cartão | [Arjun Gupta](https://www.linkedin.com/posts/arjungupta92_i-got-kicked-out-of-a-couple-whatsapp-groups-activity-7491836372069224449-KK6J) |
+| Bot sem filtro respondeu em todos os grupos; o autor foi removido de grupos | Grupo só com escolha explícita e o sim do dono no formulário | [Arjun Gupta](https://www.linkedin.com/posts/arjungupta92_i-got-kicked-out-of-a-couple-whatsapp-groups-activity-7491836372069224449-KK6J) |
 | Loop de eco no chat consigo mesmo gastou uma semana de tokens numa tarde | Nunca responder a si mesmo em laço | [swifttools.eu](https://blog.swifttools.eu/posts/openclaw-whatsapp-echo-loop) |
 | O registro dizia 7 envios, o celular tinha 24 | Conferir no WhatsApp o que saiu | [Carlos Fernandez Hickman](https://www.linkedin.com/posts/carlos-fernandez-hickman_aiagents-buildinpublic-observability-activity-7507734842202091520-0Dsq) |
 | Agente dizia ter feito o que não fez | Toda ação deixa rastro verificável | [The Solvency Stack](https://thesolvencystack.substack.com/p/i-spent-10-hours-on-a-personal-ai), [reasoned.live](https://www.reasoned.live/p/what-i-learned-about-ai-agents-while) |

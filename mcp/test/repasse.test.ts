@@ -10,8 +10,7 @@ import { afterEach, describe, it } from "node:test";
 import { chamarPeloCanal, chaveDoCanal } from "../src/canal.ts";
 import { inicioDesteProcesso } from "../src/lock.ts";
 import { INSTRUCOES } from "../src/servidor.ts";
-import { validarMatriz } from "../ui/qr.js";
-import { ANA, assentar, chamarCru, CHAVE_TESTE, clicar, conectar, conectarCliente, GRUPO, montar, pedidoDa, pedidoPeloChat, pn, recusar, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
+import { ANA, assentar, chamarCru, CHAVE_TESTE, clicar, conectar, conectarCliente, formularioDe, GRUPO, montar, pedidoDa, pn, recusar, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
 import { msg, type SocketFalso } from "./socket-falso.ts";
 
 type Cliente = Awaited<ReturnType<typeof conectarCliente>>["cliente"];
@@ -81,8 +80,6 @@ describe("o leitor repassa ao dono", () => {
     assert.equal(leitor.ctx.pedidos.situacao(id).estado, "inexistente", "o pedido nunca nasce no leitor");
     assert.equal(dono.ctx.pedidos.situacao(id).estado, "pendente", "nasce no dono");
     assert.equal(envios(s).length, 0, "nada sem o sim");
-    // O código do cartão não confirma, nem pelo leitor.
-    assert.equal((await chamarCru(c, "wa_confirmar", { id, codigo: "0".repeat(32) })).isError, true);
 
     // Aba Code: o app mostra o formulário e devolve o aceite pelo leitor.
     const ok = await clicar(c, previa);
@@ -102,12 +99,9 @@ describe("o leitor repassa ao dono", () => {
 
   it("recusar, listas com o sim e desconectar pelo leitor", async () => {
     const { dono, s, c } = await donoELeitor();
-    // Recusar o formulário cancela; o wa_cancelar e o botão do cartão são só do pareamento.
+    // Recusar o formulário cancela (0.31.0: o wa_cancelar e o botão do cartão saíram com a tela).
     await clicar(c, await chamarCru(c, "wa_envio", { ligar: true }));
     const previa = await chamarCru(c, "wa_responder", { conversa: ANA, texto: "x" });
-    for (const ferramenta of ["wa_cancelar", "wa_cancelar_pedido"]) {
-      assert.equal((await chamarCru(c, ferramenta, { id: pedidoDa(previa).id })).isError, true, ferramenta);
-    }
     assert.equal(dono.ctx.pedidos.situacao(pedidoDa(previa).id).estado, "pendente");
     assert.equal((await recusar(previa)).structuredContent?.estado, "recusado");
     assert.equal(dono.ctx.pedidos.situacao(pedidoDa(previa).id).estado, "cancelado");
@@ -131,7 +125,7 @@ describe("o leitor repassa ao dono", () => {
     const r = await chamarCru(c, "wa_envio", { ligar: true });
     assert.equal(r.isError, true);
     assert.match(textoDe(r), /Bloqueado/);
-    assert.equal(dono.ctx.pedidos.ultimoConfirmado("envio"), undefined);
+    assert.equal(r.structuredContent?.pedido, undefined, "nenhum pedido criado");
   });
 
   it("0.27.0: formulário pela cópia leitora: o input_required volta do dono pelo canal, e a resposta e o requestState vão ao dono", async () => {
@@ -174,7 +168,6 @@ describe("o leitor repassa ao dono", () => {
       pedido: {
         ferramenta: "wa_responder",
         argumentos: { conversa: ANA, texto: "x" },
-        temTela: true,
         temFormulario: true,
         formulario: { estado: "wa1.00000000." + "A".repeat(43), respostas: { confirmar: { action: "accept", content: { texto: "x" } } } },
       },
@@ -184,29 +177,25 @@ describe("o leitor repassa ao dono", () => {
     assert.equal(envios(s).length, 0);
   });
 
-  it("parear pelo leitor (aba Code): prévia, wa_confirmar com o QR no _meta, estado do pareamento e wa_qr", async () => {
-    const dono = await montar({ pareada: false, esperaDoQrMs: 1_500 });
+  it("parear pelo leitor (aba Code): o formulário vem do dono, o sim volta a ele, o socket abre no DONO e o código chega na resposta", async () => {
+    // 0.31.0, ticket 01: sem tela, o pareamento é só por código, pelo formulário (antes: wa_confirmar e o QR no _meta).
+    const dono = await montar({ pareada: false, esperaDoCodigoMs: 1_500 });
     montagens.push(dono);
     await dono.ctx.partida();
     const leitor = await montar({ dir: dono.dir, pareada: false });
     montagens.push(leitor);
     await leitor.ctx.partida();
     const c = await cliente(leitor);
-    const previa = await chamarCru(c, "wa_parear");
-    assert.equal(previa.isError, undefined, textoDe(previa));
-    const promessa = chamarCru(c, "wa_confirmar", await pedidoPeloChat(previa));
-    for (let i = 0; i < 200 && dono.fabrica.sockets.length === 0; i++) await new Promise((ok) => setTimeout(ok, 5));
-    assert.equal(dono.fabrica.sockets.length, 1, "o socket abriu no DONO");
-    dono.socket().qr("2@QR-DE-TESTE-DO-REPASSE");
-    const r: Resultado = await promessa;
+    const previa = await chamarCru(c, "wa_parear", { numero: "5511988887777" });
+    assert.match(formularioDe(previa).message, /não oficial/i);
+    dono.fabrica.pareamento.proximo = "REPA1234";
+    const r: Resultado = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
-    assert.equal(r.structuredContent!.etapa, "qr");
-    assert.ok(validarMatriz((r._meta as { qr_matriz?: unknown }).qr_matriz), "a matriz do QR voltou no _meta");
-    assert.ok(!JSON.stringify(r.structuredContent).includes("QR-DE-TESTE"));
-    const tela = await chamarCru(c, "wa_estado_pareamento_tela", { id: pedidoDa(previa).id });
-    assert.equal(tela.structuredContent!.etapa, "qr");
-    const qr = await chamarCru(c, "wa_qr", { pedido: pedidoDa(previa).id });
-    assert.ok(validarMatriz((qr._meta as { qr_matriz?: unknown }).qr_matriz));
+    assert.equal(dono.fabrica.sockets.length, 1, "o socket abriu no DONO");
+    assert.equal((r.structuredContent!.resultado as Record<string, unknown>).codigo_de_pareamento, "REPA1234");
+    assert.ok(!JSON.stringify(r).includes("QR-DE-TESTE"), "o QR da Baileys não sai");
+    const estado = await chamarCru(c, "wa_estado");
+    assert.equal(estado.structuredContent!.situacao, "aguardando_codigo");
     assert.equal(leitor.fabrica.sockets.length, 0);
   });
 
@@ -230,11 +219,11 @@ describe("o leitor repassa ao dono", () => {
     const { dono, s } = await donoELeitor();
     const endereco = lerLock(dono).canal!;
     const chave = chaveDoCanal(Buffer.from(CHAVE_TESTE, "hex"));
-    const fora = await chamarPeloCanal({ endereco, chave, pedido: { ferramenta: "eval", argumentos: {}, temTela: true } });
+    const fora = await chamarPeloCanal({ endereco, chave, pedido: { ferramenta: "eval", argumentos: {} } });
     assert.equal(fora.isError, true);
-    const invalido = await chamarPeloCanal({ endereco, chave, pedido: { ferramenta: "wa_responder", argumentos: { conversa: 123, texto: "" }, temTela: true } });
+    const invalido = await chamarPeloCanal({ endereco, chave, pedido: { ferramenta: "wa_responder", argumentos: { conversa: 123, texto: "" } } });
     assert.equal(invalido.isError, true);
-    const sobra = await chamarPeloCanal({ endereco, chave, pedido: { ferramenta: "wa_estado", argumentos: { extra: 1 }, temTela: true } });
+    const sobra = await chamarPeloCanal({ endereco, chave, pedido: { ferramenta: "wa_estado", argumentos: { extra: 1 } } });
     assert.equal(sobra.isError, true, "esquema estrito");
     assert.equal(envios(s).length, 0);
   });
@@ -255,13 +244,13 @@ describe("quando o canal não responde", () => {
     const lista = await chamarCru(c, "wa_listar_conversas");
     assert.equal(lista.isError, undefined, textoDe(lista));
     assert.equal((lista.structuredContent!.conversas as unknown[]).length, 1, "leu o banco localmente");
-    for (const [nome, args] of [["wa_parear", {}], ["wa_envio", { ligar: true }], ["wa_responder", { conversa: ANA, texto: "x" }], ["wa_confirmar", { id: "ab", codigo: "cd" }]] as const) {
+    for (const [nome, args] of [["wa_parear", {}], ["wa_envio", { ligar: true }], ["wa_responder", { conversa: ANA, texto: "x" }]] as const) {
       const r = await chamarCru(c, nome, args);
       assert.equal(r.isError, true, nome);
       assert.match(textoDe(r), /A conexão está com outra sessão do Claude e não consegui falar com ela agora; tente de novo em instantes/, nome);
       assert.equal(r._meta, undefined, `${nome}: nenhuma prévia`);
+      assert.equal(r.resultType, undefined, `${nome}: nenhum formulário`);
     }
-    assert.equal(leitor.ctx.pedidos.ultimoConfirmado("envio"), undefined);
   });
 
   it("chave diferente no leitor: o aperto de mão falha e nada que escreve é feito", async () => {

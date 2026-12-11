@@ -1,7 +1,7 @@
 // 0.22.0, ticket 06: os testes da revisão do código (.scratch/robo-0.22/revisao-06.md). Um bloco por achado (M1 a M6, P1 a P9),
 // mais o wa_desconectar apagando agendas.enc e avisos.enc e a regra do turno (nenhuma escrita para terceiros disponível).
 // O Claude Code é SIMULADO por um executável falso, o socket é o falso e o tempo, quando importa, é um relógio falso:
-// nada toca a rede. Seams: ferramentas MCP, o motor (`ctx.robo`), o porteiro, o relógio das agendas e dos avisos, o registro
+// nada toca a rede. Seams: ferramentas MCP, o motor (`ctx.robo`), a entrada da conversa (`EntradaDoDono`), o relógio das agendas e dos avisos, o registro
 // de ações, o socket falso (entra `messages.upsert`, sai `sendMessage`) e o executável falso do Claude Code.
 
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { MAXIMO_DE_REPETICOES_DA_COBRANCA, pausarAvisos } from "../src/avisos-do
 import { ambienteDoTurno, soLeitor } from "../src/config.ts";
 import { lerCron } from "../src/cron.ts";
 import { ErroDeEnvioParcial } from "../src/contexto.ts";
-import { PorteiroDoDono } from "../src/conversa-comigo.ts";
+import { EntradaDoDono } from "../src/conversa-comigo.ts";
 import { FERRAMENTAS_DO_AVISO, FERRAMENTAS_DO_TURNO, limparPastasDeTurnosAntigas, type PedidoDeTurno, type ResultadoDoTurno } from "../src/robo.ts";
 import type { MensagemObservada } from "../src/transporte.ts";
 import { ANA, assentar, chamar, chamarCru, clicar, conectar, conectarCliente, DONO, montar, pn, RelogioFalso, textoDe, type Montagem } from "./ajuda.ts";
@@ -108,7 +108,7 @@ const banco = async () => (await m!.ctx.nucleo()).banco;
  */
 const doTurno = async (n: number, nome: string, args: Record<string, unknown>) => {
   const token = (JSON.parse(vistas()[n]!.config) as { mcpServers: { wa: { env: Record<string, string> } } }).mcpServers.wa.env.WA_TOKEN_DO_TURNO;
-  return (await m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, tokenDoTurno: token! })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+  return (await m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, tokenDoTurno: token! })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
 };
 const esperar = async (cond: () => boolean, ms = 4_000): Promise<void> => {
   for (let i = 0; i < ms / 20 && !cond(); i++) await new Promise((r) => setTimeout(r, 20));
@@ -229,13 +229,13 @@ function mensagemDoDono(texto: string, id: string): MensagemObservada & { chave:
 }
 
 describe("M2: o pare que chega no meio da preparação do turno impede o turno", () => {
-  function montarPorteiro(extra: { mensagensDa?: () => Promise<[]> } = {}) {
+  function montarEntrada(extra: { mensagensDa?: () => Promise<[]> } = {}) {
     const reacoesFeitas: string[] = [];
     let soltarReacao: (() => void) | undefined;
     let rodou = 0;
     const enviadas: string[] = [];
     const sinais: number[] = [];
-    const porteiro = new PorteiroDoDono({
+    const entrada = new EntradaDoDono({
       ehDono: () => true,
       ligadoEm: async () => 0,
       filaCheia: () => false,
@@ -257,14 +257,14 @@ describe("M2: o pare que chega no meio da preparação do turno impede o turno",
       aoSinalDoDono: () => void sinais.push(1),
       opcoes: { janelaMs: 0 },
     });
-    return { porteiro, reacoesFeitas, enviadas, sinais, soltar: () => soltarReacao?.(), rodou: () => rodou };
+    return { entrada, reacoesFeitas, enviadas, sinais, soltar: () => soltarReacao?.(), rodou: () => rodou };
   }
 
   it("pare durante o 👀: o turno não nasce, a reação vira ❌ e o dono recebe o Parei", async () => {
-    const p = montarPorteiro();
-    const turno = p.porteiro.ver(mensagemDoDono("faça algo longo", "A1"));
+    const p = montarEntrada();
+    const turno = p.entrada.ver(mensagemDoDono("faça algo longo", "A1"));
     await esperar(() => p.reacoesFeitas.length === 1);
-    await p.porteiro.ver(mensagemDoDono("pare", "A2"));
+    await p.entrada.ver(mensagemDoDono("pare", "A2"));
     p.soltar();
     await turno;
     assert.equal(p.rodou(), 0, "nenhum turno depois do pare");
@@ -273,8 +273,8 @@ describe("M2: o pare que chega no meio da preparação do turno impede o turno",
   });
 
   it("sem pare, o mesmo caminho roda o turno e termina em ✅ (o teste acima mede o pare, não um defeito do cenário)", async () => {
-    const p = montarPorteiro();
-    const turno = p.porteiro.ver(mensagemDoDono("oi", "B1"));
+    const p = montarEntrada();
+    const turno = p.entrada.ver(mensagemDoDono("oi", "B1"));
     await esperar(() => p.reacoesFeitas.length === 1);
     p.soltar();
     await turno;
@@ -284,12 +284,12 @@ describe("M2: o pare que chega no meio da preparação do turno impede o turno",
 
   it("pare durante a leitura do contexto também descarta o turno", async () => {
     let soltarContexto: (() => void) | undefined;
-    const p = montarPorteiro({ mensagensDa: () => new Promise<[]>((r) => (soltarContexto = () => r([]))) });
-    const turno = p.porteiro.ver(mensagemDoDono("pergunta", "C1"));
+    const p = montarEntrada({ mensagensDa: () => new Promise<[]>((r) => (soltarContexto = () => r([]))) });
+    const turno = p.entrada.ver(mensagemDoDono("pergunta", "C1"));
     await esperar(() => p.reacoesFeitas.length === 1);
     p.soltar();
     await esperar(() => soltarContexto !== undefined);
-    await p.porteiro.ver(mensagemDoDono("pare", "C2"));
+    await p.entrada.ver(mensagemDoDono("pare", "C2"));
     soltarContexto!();
     await turno;
     assert.equal(p.rodou(), 0);
@@ -626,10 +626,10 @@ describe("P3: ✅ só com entrega; envio parcial não duplica", () => {
 
 describe("P4: áudio ou foto do dono, com o robô ligado, também é sinal de vida da guarda", () => {
   const semTexto = (id: string, ts = Date.now()): MensagemObservada => ({ id, ts, jid: pn(DONO), chave: "c1", de_mim: true, grupo: false, na_conversa_comigo: true, eco: false });
-  function porteiro(ligadoEm: number | undefined) {
+  function entrada(ligadoEm: number | undefined) {
     const sinais: number[] = [];
     const recusas: unknown[] = [];
-    const p = new PorteiroDoDono({
+    const p = new EntradaDoDono({
       ehDono: () => true,
       ligadoEm: async () => ligadoEm,
       filaCheia: () => false,
@@ -648,17 +648,17 @@ describe("P4: áudio ou foto do dono, com o robô ligado, também é sinal de vi
   }
 
   it("robô ligado: conta como sinal; a mensagem segue recusada com o motivo so_texto, sem turno", async () => {
-    const { p, sinais, recusas } = porteiro(0);
+    const { p, sinais, recusas } = entrada(0);
     await p.ver(semTexto("S1"));
     assert.equal(sinais.length, 1);
     assert.ok(recusas.some((r) => (r as { motivo?: string }).motivo === "so_texto"));
   });
 
   it("robô desligado, ou mensagem de antes de ligar: não conta", async () => {
-    const a = porteiro(undefined);
+    const a = entrada(undefined);
     await a.p.ver(semTexto("S2"));
     assert.equal(a.sinais.length, 0);
-    const b = porteiro(Date.now() + 60_000);
+    const b = entrada(Date.now() + 60_000);
     await b.p.ver(semTexto("S3"));
     assert.equal(b.sinais.length, 0);
   });
@@ -744,8 +744,8 @@ describe("critério do ticket: nenhuma ferramenta de escrita para terceiros no t
   it("o conjunto permitido é exatamente o esperado, e toda ferramenta que muda algo é só local ou só para o dono", async () => {
     await cenario();
     // 0.24.0: o principal só recebe responder ao dono, perguntar ao leitor, propor mensagem e as preferências; o aviso segue com o conjunto de antes.
-    // 0.26.0, ticket 04: + trocar o modo de um grupo (local; ampliar barra com o porteiro aceso) e entregar o resumo de insights (só ao dono).
-    // 0.30.0, ticket 03: + o papel do dono num grupo (local; escrever barra com o porteiro aceso).
+    // 0.26.0, ticket 04: + trocar o modo de um grupo (local; 0.30.4: sem barreira por conteúdo de fora) e entregar o resumo de insights (só ao dono).
+    // 0.30.0, ticket 03: + o papel do dono num grupo (local).
     assert.deepEqual([...FERRAMENTAS_DO_TURNO].sort(), ["wa_entregar_resumo_de_insights", "wa_modo_do_grupo", "wa_papel_no_grupo", "wa_perguntar_ao_leitor", "wa_preferencias_de_aviso", "wa_propor_mensagem", "wa_responder_ao_dono"]);
     assert.deepEqual(
       [...FERRAMENTAS_DO_AVISO].sort(),

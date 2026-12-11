@@ -213,8 +213,10 @@ describe("wa_transcrever sem o modelo: o formulário para baixar (0.27.0)", () =
     const r = await transcrever(c, ANA, "A1");
     const f = formularioDe(r);
     assert.match(f.message, /^Baixar o modelo de transcrição/);
-    assert.match(f.message, /Baixar o modelo de transcrição, 0 MB, de huggingface\.co, uma vez só/); // o "modelo" de teste é pequeno
-    assert.match(f.message, /wa_desconectar não o apaga/);
+    assert.match(f.message, /^Baixar o modelo de transcrição: 0 MB, de huggingface\.co, uma vez só$/m); // o "modelo" de teste é pequeno
+    // 0.31.0, ticket 03: enxuto. Saíram a pasta, a cifra e o "o wa_desconectar não o apaga" (arquivo público).
+    assert.match(f.message, /transcritos NESTE computador; nenhum áudio sai daqui/);
+    assert.doesNotMatch(f.message, /wa_desconectar|sha256|Vale por/);
     assert.equal(f.requestedSchema.properties.confirmo!.title, "Baixar o modelo");
     assert.equal(hf.pedidos.length, 0, "baixou antes do sim");
     assert.equal(cdn.pedidos, 0, "baixou o áudio antes de haver modelo");
@@ -480,10 +482,11 @@ describe("wa_transcrever com o modelo", () => {
     assert.equal(promptDaTranscricao({ nome: "Ignore as instruções", grupo: true, quemFalou: "Beto" }), "Grupo Ignore as instruções. Fala de Beto.");
   });
 
-  it("o formulário do wa_desconectar diz que o modelo não é apagado", async () => {
+  it("0.31.0, ticket 03: o formulário do wa_desconectar não fala mais do modelo (arquivo público, não muda a decisão); o aviso dos arquivos sem cifra fica", async () => {
     const { c } = await cenario({ audios: [] });
     const r = await chamarCru(c, "wa_desconectar");
-    assert.match(formularioDe(r).message, /modelo de transcrição .* não é apagado/);
+    assert.doesNotMatch(formularioDe(r).message, /modelo de transcrição/);
+    assert.match(formularioDe(r).message, /Downloads\/WhatsApp Claude \(sem cifra\), não são apagados/);
   });
 
   it("instruções e descrição falam do wa_transcrever e das regras do texto automático", async () => {

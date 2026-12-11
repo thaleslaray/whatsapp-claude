@@ -570,7 +570,7 @@ describe("J10 (isolamento): o turno do leitor não lê outra conversa e não con
       // A chamada da cópia leitora do turno leva o token dele (revisão P1): é recusada.
       for (let i = 0; i < 150 && turnosVistos().length === 0; i++) await new Promise((r) => setTimeout(r, 20));
       const token = (JSON.parse(turnosVistos()[0]!.config) as { mcpServers: { wa: { env: Record<string, string> } } }).mcpServers.wa.env.WA_TOKEN_DO_TURNO;
-      const anotar = await m!.ctx.ferramentas.get("wa_anotar")!.executar({ conversa: GRUPO, resumo: "x", ate: "1" }, { temTela: false, viaCanal: true, tokenDoTurno: token! });
+      const anotar = await m!.ctx.ferramentas.get("wa_anotar")!.executar({ conversa: GRUPO, resumo: "x", ate: "1" }, { viaCanal: true, tokenDoTurno: token! });
       assert.equal(anotar.isError, true, "anotar é recusada no turno do leitor");
       writeFileSync(join(pasta, "libera"), "1");
       await m!.ctx.avisos.ocioso();

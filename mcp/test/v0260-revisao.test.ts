@@ -89,7 +89,7 @@ const vistos = (): Visto[] => (existsSync(logFalso) ? readFileSync(logFalso, "ut
 const tokenDe = (v: Visto): string => (JSON.parse(v.config) as { mcpServers: { wa: { env: Record<string, string> } } }).mcpServers.wa.env.WA_TOKEN_DO_TURNO!;
 const banco = async () => (await m!.ctx.nucleo()).banco;
 const registro = (): Array<Record<string, unknown>> => (existsSync(m!.caminhoRegistro) ? readFileSync(m!.caminhoRegistro, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>) : []);
-const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) => m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
+const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) => m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
 async function esperar(cond: () => boolean, ms = 6_000): Promise<void> {
   const fim = Date.now() + ms;
   while (!cond()) {

@@ -347,7 +347,7 @@ describe("0.7.3: repasse que falhou e papel que mudou", () => {
   it("o canal diz o TIPO da falha: canal ausente, tempo esgotado no aperto de mão, dono fechou", async () => {
     const base = pasta();
     const chave = randomBytes(32);
-    const pedido = { ferramenta: "wa_estado", argumentos: {}, temTela: false };
+    const pedido = { ferramenta: "wa_estado", argumentos: {} };
     const tipo = async (endereco: string, limites = {}) => {
       try {
         await chamarPeloCanal({ endereco, chave, pedido, limites });

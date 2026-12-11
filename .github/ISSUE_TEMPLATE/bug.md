@@ -13,4 +13,4 @@ labels: bug
 
 **Versão e sistema** (ex.: 0.30.2, macOS 15 ou Windows 11)
 
-> Não cole senha, chave, QR, código de pareamento, conversa nem número ou dado de outra pessoa.
+> Não cole senha, chave, código de pareamento, conversa nem número ou dado de outra pessoa.

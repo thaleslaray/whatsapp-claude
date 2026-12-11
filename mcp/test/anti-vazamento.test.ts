@@ -6,7 +6,7 @@
 // Genérico: percorre `listTools()` e `listPrompts()`. Ferramenta nova com argumento obrigatório: acrescente em ARGUMENTOS_DE_EXEMPLO.
 // Fase 2: o cenário "conectado com dados" também liga o envio e responde com aceites de verdade (0.27.0: no formulário
 // do app, que também é conferido), e guarda uma mídia com chave e caminho: nem a chave nem o caminho da mídia podem sair.
-// O que vai no `_meta` (para o cartão do pareamento) também é conferido.
+// O que vai no `_meta` também é conferido (até a 0.30, o do cartão do pareamento; 0.31.0: a tela saiu).
 
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -27,12 +27,6 @@ const ARGUMENTOS_DE_EXEMPLO: Record<string, Array<Record<string, unknown>>> = {
   wa_listar_grupos: [{}, { atualizar: true }],
   wa_responder: [{ conversa: ANA, texto: "resposta curta" }, { conversa: GRUPO, texto: "para o grupo" }, { conversa: pn(BETO), texto: "x", citar: "nao-existe" }],
   wa_envio: [{}, { ligar: true }, { ligar: false }],
-  wa_confirmar: [{ id: "00000000", codigo: "errado" }],
-  wa_confirmar_tela: [{ id: "00000000", codigo: "errado" }],
-  wa_cancelar: [{ id: "00000000" }],
-  wa_cancelar_pedido: [{ id: "00000000" }],
-  wa_estado_pedido_tela: [{ id: "00000000" }],
-  wa_estado_pareamento_tela: [{ id: "00000000" }],
   wa_marcar_resumo: [{ conversas: [{ conversa: GRUPO, marca: "1" }, { conversa: ANA, marca: "1" }] }],
   // 0.7.0
   wa_iniciar_conversa: [{ numero: `+${ANA}`, texto: "oi" }, { numero: "abc", texto: "oi" }],
@@ -232,7 +226,7 @@ describe("anti-vazamento: chave, credenciais e números não saem em lugar nenhu
       const { cliente, fechar } = await conectarCliente(alvo.ctx);
       try {
         const { tools } = await cliente.listTools();
-        assert.equal(tools.length, 64); // 0.30.0, ticket 03: + wa_papel_no_grupo. Ticket 05: + wa_calibrar.
+        assert.equal(tools.length, 57); // 0.30.0, ticket 03: + wa_papel_no_grupo. Ticket 05: + wa_calibrar. 0.31.0: - as 7 da tela.
         saidas.push(JSON.stringify(tools), cliente.getInstructions() ?? "");
         for (const p of (await cliente.listPrompts()).prompts) saidas.push(JSON.stringify(await cliente.getPrompt({ name: p.name, arguments: {} })));
         if (cenario === "conectado com dados") {
@@ -249,9 +243,7 @@ describe("anti-vazamento: chave, credenciais e números não saem em lugar nenhu
           for (const args of ARGUMENTOS_DE_EXEMPLO[ferramenta.name] ?? [{}]) {
             const r = await chamarCru(cliente, ferramenta.name, args);
             saidas.push(JSON.stringify(r));
-            // As consultas do cartão não abrem o banco: respondem "inexistente" mesmo sem chave.
-            const semBanco = ["wa_estado_pedido_tela", "wa_estado_pareamento_tela"].includes(ferramenta.name);
-            if (cenario === "cofre com erro" && !semBanco) assert.equal(r.isError, true, `${ferramenta.name} deveria falhar sem chave`);
+            if (cenario === "cofre com erro") assert.equal(r.isError, true, `${ferramenta.name} deveria falhar sem chave`);
           }
         }
       } finally {

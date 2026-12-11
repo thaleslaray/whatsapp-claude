@@ -1,12 +1,12 @@
 // 0.26.0, ticket 04: o dono troca o modo de um grupo (insight × trabalho) com wa_modo_do_grupo.
 // - No Claude Desktop (sem token de turno): passar para "insight" (o robô faz menos) vale na hora, sem cartão; passar para "trabalho"
 //   (o robô passa a tirar tarefas e rascunhar no grupo) mostra o cartão e só vale com o clique.
-// - Na conversa do dono com ele mesmo (turno principal): é pedido do próprio dono, vale direto; mas com o porteiro aceso (o turno leu
-//   conteúdo de fora), passar para "trabalho" é barrado e pede o "1" (como as outras ações sem volta). "insight" vale sempre.
+// - Na conversa do dono com ele mesmo (turno principal): é pedido do próprio dono, vale direto, também depois de o turno ler conteúdo de
+//   fora (0.30.4: a barreira do porteiro saiu). Numa agenda, passar para "trabalho" é recusado. "insight" vale sempre.
 // - A troca fica com origem "dono": o admin não a sobrescreve depois.
-// O Claude Code é SIMULADO (roda o gancho do porteiro como o de verdade) e o socket é o falso: nada toca a rede.
+// O Claude Code é SIMULADO e o socket é o falso: nada toca a rede.
 // Seams: as ferramentas MCP (cliente do Desktop; registro do processo com o token do turno), o motor (turno parado com MODO:espera),
-// o gancho do porteiro, o socket falso (metadados dos grupos) e o registro de ações.
+// o socket falso (metadados dos grupos) e o registro de ações.
 
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -21,11 +21,8 @@ import type { SocketFalso } from "./socket-falso.ts";
 // Os grupos de insight conhecidos vêm vazios na versão pública: o teste injeta nomes fictícios.
 definirGruposDeInsightConhecidos(["Grupo de Ofertas", "Comunidade Ágora", "Clube dos Agentes", "TurmaMonster"]);
 
-const GANCHO = { command: process.execPath, args: [join(import.meta.dirname, "..", "src", "gancho-do-porteiro.ts")] };
-
 const FALSO = `#!/usr/bin/env node
 const fs = require("fs");
-const { spawnSync } = require("child_process");
 let entrada = "";
 process.stdin.on("data", (d) => (entrada += d));
 process.stdin.on("end", () => {
@@ -33,19 +30,7 @@ process.stdin.on("end", () => {
   const ic = args.indexOf("--mcp-config");
   let config = null;
   try { config = fs.readFileSync(args[ic + 1], "utf8"); } catch {}
-  const m = entrada.match(/GANCHOS:(\\[.*\\])/);
-  const chamadas = m ? JSON.parse(m[1]) : null;
-  const ganchos = [];
-  const is = args.indexOf("--settings");
-  if (chamadas && is >= 0) {
-    const ajustes = JSON.parse(fs.readFileSync(args[is + 1], "utf8"));
-    const comando = ajustes.hooks.PreToolUse[0].hooks[0].command;
-    for (const c of chamadas) {
-      const r = spawnSync("sh", ["-c", comando], { input: JSON.stringify({ session_id: "s", cwd: process.cwd(), permission_mode: "bypassPermissions", hook_event_name: "PreToolUse", tool_name: c[0], tool_input: c[1] || {} }), encoding: "utf8" });
-      ganchos.push({ ferramenta: c[0], codigo: r.status });
-    }
-  }
-  fs.appendFileSync(process.env.WA_FALSO_LOG, JSON.stringify({ args, entrada, config, ganchos }) + "\\n");
+  fs.appendFileSync(process.env.WA_FALSO_LOG, JSON.stringify({ args, entrada, config }) + "\\n");
   const fim = (texto) => { process.stdout.write(JSON.stringify({ type: "result", is_error: false, result: texto }) + "\\n"); process.exit(0); };
   if (/MODO:espera/.test(entrada)) { const t = setInterval(() => { if (fs.existsSync(process.env.WA_FALSO_LIBERA)) { clearInterval(t); fim(""); } }, 20); return; }
   return fim("");
@@ -87,7 +72,6 @@ interface Visto {
   args: string[];
   entrada: string;
   config: string;
-  ganchos: Array<{ ferramenta: string; codigo: number }>;
 }
 const vistos = (): Visto[] => (existsSync(logFalso) ? readFileSync(logFalso, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Visto) : []);
 const tokenDe = (v: Visto): string => (JSON.parse(v.config) as { mcpServers: { wa: { env: Record<string, string> } } }).mcpServers.wa.env.WA_TOKEN_DO_TURNO!;
@@ -100,8 +84,7 @@ async function esperar(cond: () => boolean, ms = 6_000): Promise<void> {
   }
 }
 const registro = (): Array<Record<string, unknown>> => (existsSync(m!.caminhoRegistro) ? readFileSync(m!.caminhoRegistro, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>) : []);
-const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) => m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
-const ganchos = (...chamadas: Array<[string, Record<string, unknown>?]>) => `GANCHOS:${JSON.stringify(chamadas)}`;
+const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) => m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
 const banco = async () => (await m!.ctx.nucleo()).banco;
 const modo = async () => modoDoGrupo(await banco(), GRUPO);
 
@@ -110,7 +93,7 @@ async function cenario(o: { admin: boolean }): Promise<void> {
   m = await montar({
     caminhoDoClaude: join(pasta, "claude-falso"),
     pastaDoRobo: brain,
-    robo: { prazoMs: 8_000, servidorMcp: { command: "node", args: ["/pacote/server/index.mjs"] }, ganchoDoPorteiro: GANCHO },
+    robo: { prazoMs: 8_000, servidorMcp: { command: "node", args: ["/pacote/server/index.mjs"] } },
   });
   s = await conectar(m, { grupos: { [GRUPO]: { id: GRUPO, subject: "Time", size: 2, participants: [{ id: pn(DONO), admin: o.admin ? "admin" : null }, { id: pn(ANA), admin: "superadmin" }] } } });
   await m.ctx.transporte?.esperar();
@@ -203,19 +186,16 @@ describe("wa_modo_do_grupo na conversa do dono com ele mesmo (turno principal)",
     assert.deepEqual(await modo(), { modo: "trabalho", origem: "dono" });
   });
 
-  it("com o porteiro aceso, passar para \"trabalho\" é barrado e pede o \"1\" (fica no registro do porteiro); \"insight\" passa", async () => {
+  it("0.30.4: depois de o turno ler conteúdo de fora (a resposta do leitor), passar para \"trabalho\" vale direto, sem pedir o \"1\"", async () => {
     await cenario({ admin: false });
-    await comTurno({ tipo: "conversa", instrucao: ganchos(["WebFetch", { url: "https://exemplo.com/x" }]) }, async (token) => {
+    await comTurno({ tipo: "conversa", instrucao: "o grupo Time é de trabalho" }, async (token) => {
+      await chamarFerramenta("wa_perguntar_ao_leitor", { pergunta: "o que disseram no Time?" }, token);
       const r = await chamarFerramenta("wa_modo_do_grupo", { grupo: "Time", modo: "trabalho" }, token);
-      assert.equal(r.isError, true);
-      assert.match(JSON.stringify(r.content), /1 para fazer, 2 para não/);
-      assert.deepEqual(await modo(), { modo: "insight", origem: "admin" }, "nada mudou");
-      const reduz = await chamarFerramenta("wa_modo_do_grupo", { grupo: "Time", modo: "insight" }, token);
-      assert.equal(reduz.isError, undefined, JSON.stringify(reduz));
+      assert.equal(r.isError, undefined, JSON.stringify(r));
+      assert.doesNotMatch(JSON.stringify(r.content), /1 para fazer/);
     });
-    assert.deepEqual(await modo(), { modo: "insight", origem: "dono" });
-    const barradas = registro().filter((r) => r.evento === "porteiro_barrou");
-    assert.deepEqual(barradas.map((r) => [r.tipo, r.acao]), [["conversa", "ampliar_grupo"]]);
+    assert.deepEqual(await modo(), { modo: "trabalho", origem: "dono" });
+    assert.equal(registro().filter((r) => typeof r.evento === "string" && /barrou/.test(r.evento)).length, 0);
   });
 
   it("numa agenda (o dono não está por perto), \"trabalho\" é recusado; \"insight\" passa", async () => {
@@ -243,7 +223,7 @@ describe("resumo de insights: só o novo desde a última marca, marca ao entrega
     m = await montar({
       caminhoDoClaude: join(pasta, "claude-falso"),
       ...((o.comPasta ?? true) ? { pastaDoRobo: brain } : {}),
-      robo: { prazoMs: 8_000, servidorMcp: { command: "node", args: ["/pacote/server/index.mjs"] }, ganchoDoPorteiro: GANCHO },
+      robo: { prazoMs: 8_000, servidorMcp: { command: "node", args: ["/pacote/server/index.mjs"] } },
     });
     s = await conectar(m, {
       grupos: {

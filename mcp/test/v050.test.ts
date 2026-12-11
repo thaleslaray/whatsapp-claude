@@ -2,33 +2,24 @@
 // - cofre automático do sistema (Keychain no Mac, DPAPI no Windows; os detalhes em cofre.test.ts), sem campo na
 //   instalação: a "Senha do cofre" foi tentada e descartada pelo dono;
 // - pastas, lock e gravação atômica que funcionam no Windows (plataforma injetada: não há Windows aqui);
-// - parear pela aba Code (sem serverTools): wa_confirmar desenha o QR no cartão e wa_qr mostra um QR novo;
-// - o QR desenhado no próprio cartão a partir da matriz (sem imagem em data URL).
+// 0.31.0, ticket 01: saíram os testes do pareamento pela aba Code com o cartão (wa_confirmar e wa_qr) e do QR desenhado
+// no cartão: o pareamento é só por código, pelo formulário (pareamento.test.ts e v0310-sem-tela.test.ts).
 // Socket falso, relógio falso, pastas temporárias e rede bloqueada: nada conecta ao WhatsApp, nenhum QR real.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, it } from "node:test";
-import QRCode from "qrcode";
 import { ARQUIVO_DPAPI, escolherCofre } from "../src/cofre.ts";
 import { lerConfig, pastasPadrao } from "../src/config.ts";
-import { matrizDoQr } from "../src/ferramentas/confirmacao.ts";
 import { inicioPeloSistema } from "../src/lock.ts";
 import { trocarSaidaDoLog } from "../src/log.ts";
 import { protegerPermissao, renomearComTentativas } from "../src/pasta.ts";
-import { esquecerSegredos, limpar } from "../src/segredos.ts";
 import { INSTRUCOES } from "../src/servidor.ts";
 import type { Executor } from "../src/sistema.ts";
-import { PRAZO_DO_PAREAMENTO_MS } from "../src/transporte.ts";
-import { URI_TELA } from "../src/escrita.ts";
-import { caminhoDoQr, validarMatriz } from "../ui/qr.js";
-import { lerEtapa, mensagemJaEscaneei, mensagemNovoQr } from "../ui/pareamento.js";
-import { codigoDeConversa, confirmacaoPeloChat } from "../ui/edicao.js";
-import { chamarCru, clicar, conectarCliente, formularioDe, montar, pedidoDa, pedidoPeloChat, RelogioFalso, textoDe, type Montagem, type Resultado } from "./ajuda.ts";
+import { chamarCru, conectarCliente, formularioDe, montar, RelogioFalso, textoDe, type Montagem } from "./ajuda.ts";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
 type Cliente = Awaited<ReturnType<typeof conectarCliente>>["cliente"];
@@ -57,10 +48,11 @@ describe("cofre automático do sistema: sem campo na instalação, e o contexto 
   it("a senha do cofre saiu de tudo: manifest, código e instruções", () => {
     const manifesto = readFileSync(join(RAIZ, "mcpb", "manifest.json"), "utf8");
     assert.ok(!/WA_SENHA|\b[Ss]enha/.test(manifesto), "o manifest não fala em senha");
-    const arquivos = ["src", "ui"].flatMap((d) =>
+    // 0.31.0: a pasta ui/ (a tela) saiu do produto; sobra o código do servidor.
+    const arquivos = ["src"].flatMap((d) =>
       readdirSync(join(RAIZ, d), { recursive: true })
         .map(String)
-        .filter((f) => /\.(ts|js|html)$/.test(f) && !f.includes("ui-gerada"))
+        .filter((f) => /\.(ts|js|html)$/.test(f))
         .map((f) => join(RAIZ, d, f)),
     );
     for (const f of arquivos) {
@@ -191,231 +183,5 @@ describe("Windows: pastas, lock e gravação atômica (plataforma injetada)", ()
     protegerPermissao("y", 0o600, "win32", () => {
       throw new Error("não devia chamar");
     });
-  });
-});
-
-// ---------------------------------------------------------------------------------------------------------------
-const QR = "2@QR-DE-TESTE-NAO-REAL,chave-publica-falsa,identidade-falsa,segredo-falso";
-
-async function semSessao(opcoes: { comTela?: boolean } = {}): Promise<{ c: Cliente; relogio: RelogioFalso; linhas: string[] }> {
-  const relogio = new RelogioFalso();
-  const linhas: string[] = [];
-  restaurarLog = trocarSaidaDoLog((l) => linhas.push(l));
-  m = await montar({ pareada: false, temporizador: relogio, agora: () => relogio.agora(), esperaDoQrMs: 1_500 });
-  await m.ctx.partida();
-  const { cliente, fechar } = await conectarCliente(m.ctx, { comTela: opcoes.comTela ?? true });
-  fecharCliente = fechar;
-  return { c: cliente, relogio, linhas };
-}
-
-async function esperarSocket(): Promise<void> {
-  for (let i = 0; i < 200 && m!.fabrica.sockets.length === 0; i++) await new Promise((ok) => setTimeout(ok, 5));
-}
-
-/** O que o modelo pode ler de um resultado (structuredContent e texto; nunca o `_meta`). */
-const doModelo = (r: Resultado): string => JSON.stringify(r.structuredContent ?? {}) + textoDe(r);
-
-describe("parear pela aba Code (o cartão sem serverTools)", () => {
-  it("o botão do aviso de risco manda no chat a confirmação com o código (só o _meta tem o código)", async () => {
-    const { c } = await semSessao();
-    const previa = await chamarCru(c, "wa_parear");
-    const { id, codigo } = pedidoDa(previa);
-    assert.ok(!doModelo(previa).includes(codigo), "o modelo não vê o código");
-    // 0.16.0: pelo chat vai o código DE CONVERSA, nunca o de tela (o do `_meta`).
-    assert.equal(confirmacaoPeloChat(id, codigo), `Confirmo o pedido ${id}, código ${codigoDeConversa(codigo)}.`);
-    assert.ok(!doModelo(previa).includes(codigoDeConversa(codigo)), "nem o de conversa");
-    const fonte = readFileSync(join(RAIZ, "ui", "confirmar.js"), "utf8");
-    assert.ok(!/tipo === "parear" && !temServerTools\(\)/.test(fonte), "o cartão não bloqueia mais o pareamento sem serverTools");
-  });
-
-  it("wa_confirmar inicia o pareamento, espera o QR e devolve o cartão com o QR só no _meta", async () => {
-    const { c, linhas } = await semSessao();
-    const previa = await chamarCru(c, "wa_parear");
-    const { id, codigo } = pedidoDa(previa);
-    const f = (await c.listTools()).tools.find((t) => t.name === "wa_confirmar")!;
-    assert.equal((f._meta as { ui?: { resourceUri?: string } }).ui?.resourceUri, URI_TELA, "o resultado do wa_confirmar desenha o cartão");
-
-    const promessa = chamarCru(c, "wa_confirmar", { id, codigo: codigoDeConversa(codigo) });
-    await esperarSocket();
-    assert.equal(m!.fabrica.sockets.length, 1, "o clique (pelo código do cartão) abriu o socket");
-    m!.socket().qr(QR);
-    const r = await promessa;
-    assert.equal(r.isError, undefined, textoDe(r));
-    const sc = r.structuredContent!;
-    assert.equal(sc.pedido, id);
-    assert.equal(sc.etapa, "qr");
-    assert.equal(sc.segundos_restantes, 60);
-    assert.match(String(sc.para_o_claude), /wa_qr/);
-    assert.match(String(sc.para_o_claude), /wa_estado/);
-    assert.match(String(sc.se_o_cartao_nao_apareceu), /Claude Desktop/);
-    const meta = r._meta as { pareamento?: { pedido?: string }; qr_matriz?: { tamanho: number; linhas: string[] } };
-    assert.equal(meta.pareamento?.pedido, id);
-    assert.ok(validarMatriz(meta.qr_matriz), "matriz válida no _meta");
-    assert.deepEqual(meta.qr_matriz, matrizDoQr(QR));
-    assert.ok(!doModelo(r).includes(QR) && !doModelo(r).includes("QR-DE-TESTE"), "o QR não vai ao modelo");
-    assert.ok(!doModelo(r).includes("linhas") && !doModelo(r).includes(codigo));
-    assert.ok(!linhas.join("\n").includes(QR), "nem ao log");
-
-    // Uso único: o mesmo código de novo não abre outro socket.
-    const deNovo = await chamarCru(c, "wa_confirmar", { id, codigo: codigoDeConversa(codigo) });
-    assert.equal(deNovo.isError, true);
-    assert.match(textoDe(deNovo), /já foi usado/);
-    assert.equal(m!.fabrica.sockets.length, 1);
-  });
-
-  it("as garantias continuam: código errado (3 vezes cancela), pedido vencido e cancelado não pareiam", async () => {
-    const { c, relogio } = await semSessao();
-    const previa = await chamarCru(c, "wa_parear");
-    const { id, codigo } = pedidoDa(previa);
-    for (let i = 1; i <= 3; i++) assert.equal((await chamarCru(c, "wa_confirmar", { id, codigo: "0".repeat(32) })).isError, true);
-    assert.match(textoDe(await chamarCru(c, "wa_confirmar", { id, codigo })), /cancelado/);
-    const vencido = await chamarCru(c, "wa_parear");
-    relogio.avancar(11 * 60_000);
-    assert.match(textoDe(await chamarCru(c, "wa_confirmar", pedidoDa(vencido))), /venceu/);
-    const cancelado = await chamarCru(c, "wa_parear");
-    await chamarCru(c, "wa_cancelar", { id: pedidoDa(cancelado).id });
-    assert.match(textoDe(await chamarCru(c, "wa_confirmar", pedidoDa(cancelado))), /cancelado/);
-    assert.equal(m!.fabrica.sockets.length, 0);
-  });
-
-  it("se o QR não chega no prazo curto, o cartão diz que está gerando e o modelo sabe o que fazer", async () => {
-    const { c } = await semSessao();
-    const previa = await chamarCru(c, "wa_parear");
-    const r = await chamarCru(c, "wa_confirmar", await pedidoPeloChat(previa));
-    assert.equal(r.isError, undefined, textoDe(r));
-    assert.equal(r.structuredContent!.etapa, "gerando_qr");
-    assert.equal((r._meta as { qr_matriz?: unknown }).qr_matriz, undefined);
-    assert.match(String(r.structuredContent!.para_o_claude), /wa_qr/);
-  });
-
-  it("wa_qr: só com pareamento autorizado por clique; devolve o QR atual no _meta; nunca inicia pareamento", async () => {
-    const { c, relogio } = await semSessao();
-    const f = (await c.listTools()).tools.find((t) => t.name === "wa_qr");
-    assert.ok(f, "wa_qr existe e o modelo vê");
-    assert.equal((f!._meta as { ui?: { resourceUri?: string; visibility?: string[] } }).ui?.resourceUri, URI_TELA);
-    assert.equal((f!._meta as { ui?: { visibility?: string[] } }).ui?.visibility, undefined);
-
-    // Sem pareamento autorizado: recusa e não cria nada.
-    const nada = await chamarCru(c, "wa_qr");
-    assert.equal(nada.isError, true);
-    assert.match(textoDe(nada), /Não há pareamento autorizado/);
-    const previa = await chamarCru(c, "wa_parear");
-    const pendente = await chamarCru(c, "wa_qr", { pedido: pedidoDa(previa).id });
-    assert.equal(pendente.isError, true, "pedido ainda sem clique");
-    assert.equal(m!.fabrica.sockets.length, 0, "wa_qr nunca inicia pareamento");
-
-    const promessa = chamarCru(c, "wa_confirmar", await pedidoPeloChat(previa));
-    await esperarSocket();
-    m!.socket().qr(QR);
-    await promessa;
-    m!.socket().qr(`${QR}-2`);
-    relogio.avancar(5_000);
-    for (const args of [{}, { pedido: pedidoDa(previa).id }]) {
-      const r = await chamarCru(c, "wa_qr", args);
-      assert.equal(r.isError, undefined, textoDe(r));
-      assert.equal(r.structuredContent!.etapa, "qr");
-      assert.equal(r.structuredContent!.segundos_restantes, 55);
-      assert.deepEqual((r._meta as { qr_matriz?: unknown }).qr_matriz, matrizDoQr(`${QR}-2`));
-      assert.ok(!doModelo(r).includes("QR-DE-TESTE") && !doModelo(r).includes("linhas"));
-      assert.match(String(r.structuredContent!.para_o_claude), /cartão/);
-    }
-    assert.equal(m!.fabrica.sockets.length, 1);
-
-    // Outro pedido (de envio) não serve.
-    const outro = await chamarCru(c, "wa_qr", { pedido: "ffffffff" });
-    assert.equal(outro.isError, true);
-
-    // Pareamento vencido: diz que venceu e NÃO começa outro.
-    relogio.avancar(PRAZO_DO_PAREAMENTO_MS);
-    await m!.ctx.transporte!.esperar();
-    const fim = await chamarCru(c, "wa_qr");
-    assert.equal(fim.structuredContent!.etapa, "expirado");
-    assert.equal((fim._meta as { qr_matriz?: unknown } | undefined)?.qr_matriz, undefined);
-    assert.equal(m!.fabrica.sockets.length, 1, "não começou outro pareamento");
-  });
-
-  it("as instruções dizem o que fazer com cada mensagem do cartão", () => {
-    assert.match(INSTRUCOES, /wa_qr/);
-    assert.match(INSTRUCOES, /Mostre um novo QR/);
-    assert.match(INSTRUCOES, /Já escaneei/);
-    assert.ok(!/wa_confirmar recusa o pedido de pareamento|só se confirma pelo botão/.test(INSTRUCOES));
-    assert.match(mensagemNovoQr("ab12cd34"), /^Mostre um novo QR do pareamento \(pedido ab12cd34\)\.$/);
-    assert.match(mensagemJaEscaneei("ab12cd34"), /^Já escaneei o QR do pareamento \(pedido ab12cd34\)/);
-  });
-
-  it("com serverTools o caminho de antes continua: clique, wa_estado_pareamento_tela com a matriz", async () => {
-    const { c } = await semSessao();
-    const previa = await chamarCru(c, "wa_parear");
-    assert.equal((await clicar(c, previa)).isError, undefined);
-    m!.socket().qr(QR);
-    const e = await chamarCru(c, "wa_estado_pareamento_tela", { id: pedidoDa(previa).id });
-    assert.equal(e.structuredContent!.etapa, "qr");
-    assert.deepEqual((e._meta as { qr_matriz?: unknown }).qr_matriz, matrizDoQr(QR));
-    assert.equal((e._meta as { qr_imagem?: unknown }).qr_imagem, undefined, "sem imagem em data URL");
-    const lida = lerEtapa(e);
-    assert.equal(lida?.etapa, "qr");
-    assert.deepEqual(lida?.matriz, matrizDoQr(QR));
-  });
-});
-
-// ---------------------------------------------------------------------------------------------------------------
-describe("QR desenhado no próprio cartão (matriz -> <path>)", () => {
-  /** Refaz a grade a partir do `d` do path (cada trecho: M x y h n v1 h-n z). */
-  function rasterizar(d: string, lado: number): string[] {
-    const grade = Array.from({ length: lado }, () => Array<string>(lado).fill("0"));
-    for (const t of d.matchAll(/M(\d+) (\d+)h(\d+)v1h-\3z/g)) {
-      const [x, y, n] = [Number(t[1]), Number(t[2]), Number(t[3])];
-      for (let i = 0; i < n; i++) grade[y]![x + i] = "1";
-    }
-    return grade.map((l) => l.join(""));
-  }
-
-  it("a matriz do servidor tem tamanho e módulos do QR, e o path desenha exatamente os módulos escuros, com margem", () => {
-    const mat = matrizDoQr("texto qualquer de teste");
-    const qr = QRCode.create("texto qualquer de teste", { errorCorrectionLevel: "L" });
-    assert.equal(mat.tamanho, qr.modules.size);
-    assert.equal(mat.linhas.length, mat.tamanho);
-    assert.equal(mat.linhas[0]![0], "1", "canto do padrão de posição é escuro");
-    const { lado, d } = caminhoDoQr(mat, 4);
-    assert.equal(lado, mat.tamanho + 8);
-    const grade = rasterizar(d, lado);
-    for (let y = 0; y < lado; y++) {
-      for (let x = 0; x < lado; x++) {
-        const dentro = x >= 4 && y >= 4 && x < 4 + mat.tamanho && y < 4 + mat.tamanho;
-        const esperado = dentro ? mat.linhas[y - 4]![x - 4] : "0";
-        assert.equal(grade[y]![x], esperado, `módulo ${x},${y}`);
-      }
-    }
-  });
-
-  it("o cartão valida a matriz: tamanho plausível e só 0/1", () => {
-    const boa = matrizDoQr("abc");
-    assert.ok(validarMatriz(boa));
-    const ruins: unknown[] = [
-      null,
-      "texto",
-      { tamanho: 20, linhas: Array(20).fill("0".repeat(20)) },
-      { tamanho: 181, linhas: Array(181).fill("0".repeat(181)) },
-      { tamanho: 22, linhas: Array(22).fill("0".repeat(22)) },
-      { tamanho: boa.tamanho, linhas: boa.linhas.slice(1) },
-      { tamanho: boa.tamanho, linhas: [...boa.linhas.slice(1), "2".repeat(boa.tamanho)] },
-      { tamanho: boa.tamanho, linhas: [...boa.linhas.slice(1), "0".repeat(boa.tamanho - 1)] },
-      { tamanho: boa.tamanho, linhas: [...boa.linhas.slice(1), `<script>${"0".repeat(boa.tamanho - 8)}`] },
-    ];
-    for (const r of ruins) assert.equal(validarMatriz(r), null, JSON.stringify(r)?.slice(0, 60));
-  });
-
-  it("o cartão monta o <svg> no DOM (createElementNS), com fundo branco fixo; nada de <img> com data URL", () => {
-    const fonte = readFileSync(join(RAIZ, "ui", "confirmar.js"), "utf8");
-    assert.match(fonte, /createElementNS\("http:\/\/www\.w3\.org\/2000\/svg"/);
-    assert.match(fonte, /caminhoDoQr\(/);
-    assert.ok(!/img\.src|data:image/.test(fonte), "sem imagem em data URL");
-    assert.match(fonte, /#ffffff/i);
-    assert.match(fonte, /Mostrar novo QR/);
-    assert.match(fonte, /Já escaneei/);
-    const modelo = readFileSync(join(RAIZ, "ui", "confirmar.template.html"), "utf8");
-    assert.match(modelo, /\.qr svg \{[^}]*background: #ffffff/);
-    const servidor = readFileSync(join(RAIZ, "src", "ferramentas", "confirmacao.ts"), "utf8");
-    assert.ok(!/toString\(qr, \{ type: "svg"|data:image/.test(servidor), "o servidor não gera mais a imagem");
   });
 });

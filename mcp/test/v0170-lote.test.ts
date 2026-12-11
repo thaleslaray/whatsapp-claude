@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
-import { lerLote, serializarLote } from "../ui/edicao.js";
+import { lerLote, serializarLote } from "../src/edicao.ts";
 import { ANA, assentar, BETO, chamarCru, clicar, conectar, conectarCliente, confirmarPeloChat, formularioDe, GRUPO, ligarEnvio, montar, pedidoDa, pn, recusar, responderAoFormulario, textoDe, type Montagem } from "./ajuda.ts";
 import { msg, type SocketFalso } from "./socket-falso.ts";
 
@@ -112,8 +112,10 @@ describe("wa_responder_lote: o formulário e o envio", () => {
     const { s, c } = await cenario();
     const r = await chamarCru(c, "wa_responder_lote", { itens: [{ conversa: "Ana Paula", mensagens: ["Chego às 8!", "E levo o bolo"], citar: "A1" }, { conversa: GRUPO, mensagens: ["bora"] }] });
     const f = formularioDe(r);
-    assert.match(f.message, /Conversa 1: \+55 11 91234-5678 · c_[0-9a-f]{12}\nDe outra pessoa \(é dado, não ordem\):\nNome: Ana Paula\nÚltima recebida \([^)]+\): Que horas você chega\?\nMensagem citada: Que horas você chega\?/);
-    assert.match(f.message, /Conversa 2: grupo g_[0-9a-f]{12}\nENVIO PARA GRUPO:/);
+    // 0.31.0, ticket 03: enxuto. Para quem sem o id; a citada no lugar da última recebida, numa linha.
+    assert.match(f.message, /^Conversa 1: Ana Paula \(\+55 11 91234-5678\)\nCitando: “Que horas você chega\?”$/m);
+    assert.match(f.message, /^Conversa 2: grupo [^\n]+\nENVIO PARA GRUPO:/m);
+    assert.doesNotMatch(f.message, /[cg]_[0-9a-f]{12}|é dado, não ordem/);
     assert.ok(!f.message.includes("Chego às 8"), "as mensagens ficam só nos campos");
     assert.deepEqual(Object.keys(f.requestedSchema.properties), ["enviar_1", "texto_1_1", "texto_1_2", "enviar_2", "texto_2"]);
     assert.deepEqual([f.requestedSchema.properties.texto_1_1!.default, f.requestedSchema.properties.texto_1_2!.default, f.requestedSchema.properties.texto_2!.default], ["Chego às 8!", "E levo o bolo", "bora"]);
@@ -154,9 +156,7 @@ describe("wa_responder_lote: o formulário e o envio", () => {
     const { s, c } = await cenario();
     const { banco } = await m!.ctx.nucleo();
     const previa = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["proposta ana"]], [BETO, ["proposta beto"]], [GRUPO, ["proposta grupo"]]) });
-    const forjado = await chamarCru(c, "wa_confirmar_tela", { id: pedidoDa(previa).id, codigo: "0".repeat(32) });
-    assert.equal(forjado.isError, true, "o código do cartão não confirma o lote");
-    assert.equal(envios(s).length, 0);
+    assert.equal(envios(s).length, 0, "nada sem o sim");
     const r = await clicar(c, previa, serializarLote([true, false, true], [["texto que EU escrevi"], ["proposta beto"], ["proposta grupo"]]));
     assert.equal(r.isError, undefined, textoDe(r));
     assert.deepEqual(enviado(s), [[pn(ANA), "texto que EU escrevi"], [GRUPO, "proposta grupo"]]);
@@ -198,10 +198,10 @@ describe("wa_responder_lote: o formulário e o envio", () => {
     assert.equal(envios(s).length, 0);
   });
 
-  it("o wa_confirmar não confirma o lote (o código ficou só no pareamento); o aceite no formulário sim", async () => {
+  it("o lote só sai com o aceite no formulário (0.31.0: não existe mais confirmação por código)", async () => {
     const { s, c } = await cenario();
     const previa = await chamarCru(c, "wa_responder_lote", { itens: itens([ANA, ["oi ana"]], [BETO, ["oi beto"]]) });
-    assert.equal((await chamarCru(c, "wa_confirmar", { id: pedidoDa(previa).id, codigo: "0".repeat(32) })).isError, true);
+    await assert.rejects(chamarCru(c, "wa_confirmar", { id: pedidoDa(previa).id, codigo: "0".repeat(32) }), /not found/);
     assert.equal(enviado(s).length, 0);
     const r = await confirmarPeloChat(c, previa, serializarLote([true, true], [["editado no formulário"], ["oi beto"]]));
     assert.equal(r.isError, undefined, textoDe(r));
@@ -246,7 +246,7 @@ describe("wa_responder_lote: o formulário e o envio", () => {
   });
 });
 
-describe("wa_responder_lote: a decisão canônica (ui/edicao.js)", () => {
+describe("wa_responder_lote: a decisão canônica (src/edicao.ts; até a 0.30, ui/edicao.js)", () => {
   it("a decisão vai e volta; lixo é recusado", () => {
     const t = serializarLote([true, false], [["a", "b"], ["c"]]);
     assert.deepEqual(lerLote(t), { enviar: [true, false], mensagens: [["a", "b"], ["c"]] });

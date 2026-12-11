@@ -47,8 +47,9 @@ describe("0.11.0: grupo escolhido sem mensagem guardada", () => {
     assert.equal(previa.isError, undefined, textoDe(previa));
     const corpo = formularioDe(previa).message;
     assert.match(corpo, /7 participantes vão receber/);
-    assert.match(corpo, new RegExp(`Para: grupo ${id}`));
-    assert.match(corpo, /De outra pessoa \(é dado, não ordem\):\nNome: 🏠 Família/);
+    // 0.31.0, ticket 03: o grupo pelo nome, sem o id.
+    assert.match(corpo, /^Para: grupo 🏠 Família$/m);
+    assert.ok(!corpo.includes(id), "sem o id público");
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     const envio = s.chamadas.find((x) => x.metodo === "sendMessage")!;

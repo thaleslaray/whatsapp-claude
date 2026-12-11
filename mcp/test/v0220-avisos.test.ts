@@ -542,7 +542,7 @@ describe("J6: freios (silêncio, limite diário, assunto sem repetir, pausa)", (
       await assentar(m!);
       while (m!.ctx.turnosDaConversa.size > 0) await Promise.all([...m!.ctx.turnosDaConversa]);
     }
-    assert.equal(m!.ctx.porteiro.freioAte, undefined);
+    assert.equal(m!.ctx.entradaDoDono.freioAte, undefined);
   });
 });
 

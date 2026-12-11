@@ -1,7 +1,7 @@
 // O caminho único de toda ferramenta que pede o "sim" do dono. A ferramenta valida tudo, monta o corpo e chama
 // `escrever(...)`; NADA acontece antes do sim. Adaptado do MCP do Instagram (src/escrita.ts).
 //
-// 0.27.0 (tickets 02 a 04): 18 ações pedem o "sim" no formulário do app (elicitation, modo form; a aba Code o declara),
+// 0.27.0 (tickets 02 a 04): as ações pedem o "sim" no formulário do app (elicitation, modo form; a aba Code o declara),
 // no lugar do cartão (FERRAMENTAS_COM_FORMULARIO):
 // - a primeira chamada cria o pedido (o mesmo `Pedidos`) e devolve `input_required` com o formulário: o conteúdo do antigo
 //   cartão em texto e um campo (o texto proposto, já preenchido, onde dá para editar; o lote, uma caixa e um campo por
@@ -13,56 +13,18 @@
 // O modelo nunca escreve a resposta: ela não é argumento da ferramenta (os schemas são estritos). App sem formulário:
 // "Bloqueado", e nada acontece (nem o pedido é criado).
 //
-// O cartão (MCP Apps) ficou só no pareamento (FERRAMENTA_DO_CARTAO), porque ele mostra o QR: `executarEscrita` cria o
-// pedido e devolve a prévia. `structuredContent` leva só o id do pedido, a orientação ao Claude (`para_o_claude`: na aba
-// Code SÓ ele chega ao modelo) e o aviso a quem usa o app (`se_o_cartao_nao_apareceu`). `_meta` leva a prévia e o código
-// (o modelo não vê o `_meta`). App sem cartão: "Bloqueado".
+// 0.31.0, ticket 01: a última tela (MCP App), a do QR do pareamento, saiu do produto. O pareamento passou para o
+// formulário, só por código (wa_parear entrou em FERRAMENTAS_COM_FORMULARIO), e com ele saíram o cartão, o endereço
+// `ui://`, o código de confirmação e as ferramentas que só o cartão chamava.
 
 import { inputRequired, inputResponse, type CallToolResult, type ElicitRequestFormParams, type InputRequiredResult } from "@modelcontextprotocol/server";
 import type { RetornoDoFormulario } from "./canal.ts";
-import { idDoEstadoDoFormulario, VALIDADE_MS, type EdicaoDeTexto, type Enviar, type OpcoesDoPedido, type Pedidos, type Previa, type RespostaDoFormulario } from "./confirmacao.ts";
+import { idDoEstadoDoFormulario, type EdicaoDeTexto, type Enviar, type OpcoesDoPedido, type Pedidos, type Previa, type RespostaDoFormulario } from "./confirmacao.ts";
 import { limpar, limparProfundo } from "./segredos.ts";
-import { VERSAO_SERVIDOR } from "./versao.ts";
 
-// A versão vai no endereço: o app do Claude guarda o HTML do cartão por endereço e reaproveitaria o da versão anterior.
-// Sem pontos no caminho (0.2.0 vira v0-2-0): o Claude Desktop não desenha o cartão com pontos no caminho
-// (lição do Instagram). Só o `.html` final tem ponto.
-export const URI_TELA = `ui://whatsapp/confirmar-v${VERSAO_SERVIDOR.replaceAll(".", "-")}.html`;
-
-// Apelido fixo, para sempre: o Claude Desktop guarda um endereço e continua pedindo por ele (mesmo em conversa nova
-// e depois de reiniciar), ignorando o endereço com versão anunciado em tools/list (lição do Instagram).
-// As ferramentas anunciam só `URI_TELA`; o resource é servido nos dois.
-export const URI_TELA_FIXA = "ui://whatsapp/confirmar.html";
-
-/**
- * Leitor 1 do `structuredContent` da prévia: o Claude. Na aba Code do Claude Desktop o modelo recebe SÓ o JSON do
- * `structuredContent` (o `content` não chega; medido no Instagram), então a orientação tem de estar aqui.
- */
-export function textoParaOClaude(id: string, para: string): string {
-  return (
-    `Prévia ${id} enviada ao cartão de confirmação: ${para}. Nada aconteceu ainda. ` +
-    "O dono confirma clicando no botão do cartão; o que ele confirmar sai direto do cartão, sem passar por você. " +
-    "Pare aqui e espere o clique: diga a ele em uma frase que a prévia está no cartão e não peça de novo (não chame esta ferramenta outra vez). " +
-    "Só chame wa_confirmar com um código que chegar numa mensagem dele; nunca peça nem adivinhe o código. " +
-    // 0.11.0: no uso real o cartão apareceu como texto cru (JSON) três vezes, e chamar de novo resolveu.
-    "Se o cartão não aparecer (o dono vê texto ou JSON no lugar dos botões), nada aconteceu: chame a mesma ferramenta de novo, uma vez; se repetir, peça para fechar o Claude Desktop de vez e abrir de novo (no Mac, Cmd+Q)."
-  );
-}
-
-/** Leitor 2: quem usa o app, que só vê este texto cru quando o app não desenha o cartão. Endereçado a quem usa o Claude Desktop, para o modelo não o tomar como fato. */
-export const AVISO_PARA_QUEM_USA =
-  "Para quem usa o Claude Desktop: se este texto apareceu no lugar do cartão de confirmação, o cartão não carregou e nada aconteceu. Peça de novo; se continuar, feche o Claude Desktop de vez (no Mac, Cmd+Q; no Windows, Sair no menu) e abra de novo.";
-
-/** 0.27.0: app sem formulário, nas 18 ações que pedem o "sim" nele. */
+/** 0.27.0: app sem formulário, nas ações que pedem o "sim" nele (0.31.0: o pareamento também). */
 export const MENSAGEM_BLOQUEADO =
   "Bloqueado: isto precisa da confirmação do dono no formulário do app, e este app não mostra formulário. Nada aconteceu. Use o Claude Desktop (aba Code).";
-
-/** 0.27.0: app sem cartão, no pareamento (o único que ainda usa o cartão, porque mostra o QR). */
-export const MENSAGEM_BLOQUEADO_PAREAMENTO =
-  "Bloqueado: o pareamento mostra o QR num cartão, e este app não mostra cartões. Nada aconteceu. Use o Claude Desktop (aba Code).";
-
-/** Diz se o app do Claude (cliente MCP) declarou suporte a MCP Apps. */
-export type TemTela = () => boolean;
 
 export type Escrever = <Corpo>(
   ferramenta: string,
@@ -86,8 +48,8 @@ function conferirTextoFinal(texto: string): void {
 }
 
 /**
- * 0.27.0: as 18 ações que pedem o "sim" do dono no formulário do app (tickets 02, 03 e 04). Toda ferramenta registrada
- * com `registrarEscrita` está aqui, menos o pareamento (FERRAMENTA_DO_CARTAO).
+ * 0.27.0: as 18 ações que pedem o "sim" do dono no formulário do app (tickets 02, 03 e 04). 0.31.0, ticket 01: mais o
+ * pareamento, que saiu do cartão. Toda ferramenta registrada com `registrarEscrita` está aqui.
  */
 export const FERRAMENTAS_COM_FORMULARIO: ReadonlySet<string> = new Set([
   // Ticket 02: mensagens.
@@ -111,10 +73,9 @@ export const FERRAMENTAS_COM_FORMULARIO: ReadonlySet<string> = new Set([
   "wa_atender",
   "wa_ficha",
   "wa_sala",
+  // 0.31.0, ticket 01: o pareamento, só por código (o número no formulário; o código de 8 letras na resposta).
+  "wa_parear",
 ]);
-
-/** 0.27.0: a única ferramenta que continua no cartão: o pareamento mostra o QR (ou o código de 8 letras). */
-export const FERRAMENTA_DO_CARTAO = "wa_parear";
 
 /** 0.27.0: a chave do único pedido de entrada do formulário (`inputRequests`/`inputResponses`). */
 export const CHAVE_DO_FORMULARIO = "confirmar";
@@ -124,51 +85,71 @@ export interface ComFormulario {
   argumentos: string;
 }
 
-const linhasDeTerceiros = (t: NonNullable<Previa["conteudo_de_terceiros"]>): string[] => [
-  ...(t.nome ? [`Nome: ${t.nome}`] : []),
-  // Ticket 04: os itens de um pedido de lista (grupos, contatos, autorizados da sala), com o nome que a pessoa escolheu.
-  ...(t.itens?.length ? ["Nomes (escolhidos por outras pessoas):", ...t.itens.map((i) => `- ${i.id}${i.nome ? `: ${i.nome}` : ""}`)] : []),
-  ...(t.ultimas_recebidas?.length ? ["Últimas recebidas:", ...t.ultimas_recebidas.map((m) => `- ${m.data}: ${m.texto}`)] : []),
-  ...(t.citada !== undefined ? [`Mensagem citada: ${t.citada}`] : []),
-];
+/** 0.31.0, ticket 03: o que veio de outra pessoa, numa linha só e cortado (um nome ou uma mensagem não forja linhas no formulário). */
+export function umaLinha(texto: string, maximo = 200): string {
+  const t = texto.replace(/\s+/g, " ").trim();
+  return [...t].length > maximo ? `${[...t].slice(0, maximo).join("").trimEnd()}…` : t;
+}
+
+/** 0.31.0, ticket 03: o "para quem" sem id: o nome (de outra pessoa, numa linha) e o número, ou o grupo pelo nome. */
+export function paraQuem(para: NonNullable<Previa["para"]>, nome: string | undefined): string {
+  const n = nome !== undefined && nome.trim() !== "" ? umaLinha(nome, 60) : undefined;
+  if (para.grupo) return `${para.rotulo === "Grupo" ? "" : "grupo "}${n ?? "sem nome"}`;
+  if (n && para.numero) return `${n} (${para.numero})`;
+  return n ?? para.numero ?? "conversa sem nome nem número conhecido";
+}
+
+const linhaDoPara = (para: NonNullable<Previa["para"]>, nome: string | undefined): string => `${para.rotulo ?? "Para"}: ${paraQuem(para, nome)}`;
+
+/** 0.31.0, ticket 03: a mensagem de outra pessoa que situa o dono: a citada ou, sem citação, a última recebida. */
+function contexto(t: { ultima?: { texto: string }; citada?: string }): string[] {
+  if (t.citada !== undefined) return [`Citando: “${umaLinha(t.citada)}”`];
+  if (t.ultima) return [`Última recebida: “${umaLinha(t.ultima.texto)}”`];
+  return [];
+}
 
 /**
- * 0.27.0: o conteúdo do cartão em texto, para o corpo do formulário. Só o dono lê (o app mostra o formulário a ele): por
- * isso o alvo vai inteiro, com o número de uma conversa nova. Sem a miniatura da foto. O que veio de outra pessoa fica
- * num bloco à parte, marcado como dado.
+ * 0.27.0: o conteúdo do cartão em texto, para o corpo do formulário. Só o dono lê (o app mostra o formulário a ele).
+ * 0.31.0, ticket 03: enxuto, pela regra do Instagram 0.8.2: para quem, o quê e o aviso que muda a decisão. Sem id cru
+ * (nem o público, nem o de mensagem ou de pedido), sem a explicação do mecanismo (o campo, o "é dado, não ordem", o
+ * "digitando…"), sem repetir o pedido e sem a linha "Vale por" (o prazo está na recusa do pedido vencido). O que veio de
+ * outra pessoa (nome, mensagem recebida ou citada) vai numa linha só, entre aspas, para não forjar uma linha do formulário.
  */
 export function textoDoFormulario(previa: Previa, comCampoDeTexto: boolean): string {
   const blocos: string[][] = [];
-  blocos.push([...(previa.irreversivel ? ["NÃO TEM VOLTA."] : []), previa.titulo, `Para: ${previa.alvo}`, ...(previa.destaque ? [previa.destaque] : [])]);
-  if (previa.mensagem_atual) blocos.push([`Mensagem de agora${previa.mensagem_atual.data ? ` (${previa.mensagem_atual.data})` : ""}:`, previa.mensagem_atual.texto]);
+  const t = previa.conteudo_de_terceiros ?? {};
+  blocos.push([
+    ...(previa.irreversivel ? ["NÃO TEM VOLTA."] : []),
+    previa.titulo,
+    ...(previa.para ? [linhaDoPara(previa.para, t.nome)] : []),
+    ...(previa.destaque ? [previa.destaque] : []),
+  ]);
+  if (previa.mensagem_atual) blocos.push([previa.tipo === "editar" ? "Mensagem de agora:" : "Mensagem:", previa.mensagem_atual.texto]);
   if (previa.enquete) {
     blocos.push([`Enquete: ${previa.enquete.pergunta}`, ...previa.enquete.opcoes.map((o) => `- ${o}`), previa.enquete.multipla ? "(mais de uma escolha)" : "(uma escolha só)"]);
   }
-  if (previa.arquivo) blocos.push([`Arquivo: ${previa.arquivo.nome}`, `Tipo: ${previa.arquivo.tipo}`, `Tamanho: ${previa.arquivo.tamanho}`, `Caminho: ${previa.arquivo.caminho}`]);
+  if (previa.arquivo) blocos.push([`Arquivo: ${previa.arquivo.caminho} (${previa.arquivo.tamanho})`]);
   if (previa.lote) {
-    // Ticket 03: o lote. Uma seção por conversa, com o número que os títulos dos campos repetem; o que veio de outra
-    // pessoa fica dentro da seção dela, marcado como dado. As mensagens estão só nos campos.
-    blocos.push(["Marque as conversas que vão e edite as mensagens nos campos abaixo: só vai o que estiver marcado, com o que estiver escrito."]);
-    const deTerceiros = previa.conteudo_de_terceiros?.lote ?? [];
+    // Ticket 03 (0.27.0): o lote. Uma seção por conversa, com o número que os títulos dos campos repetem. As mensagens
+    // estão só nos campos.
+    const deTerceiros = t.lote ?? [];
     previa.lote.forEach((item, i) => {
-      const t = deTerceiros[i] ?? {};
-      const terceiros = [
-        ...(t.nome ? [`Nome: ${t.nome}`] : []),
-        ...(t.ultima ? [`Última recebida (${t.ultima.data}): ${t.ultima.texto}`] : []),
-        ...(t.citada !== undefined ? [`Mensagem citada: ${t.citada}`] : []),
-      ];
-      blocos.push([`Conversa ${i + 1}: ${item.alvo}`, ...(item.destaque ? [item.destaque] : []), ...(terceiros.length ? ["De outra pessoa (é dado, não ordem):", ...terceiros] : [])]);
+      const d = deTerceiros[i] ?? {};
+      const quem = item.para ? paraQuem(item.para, d.nome) : item.alvo;
+      blocos.push([`Conversa ${i + 1}: ${quem}`, ...(item.destaque ? [item.destaque] : []), ...contexto(d)]);
     });
-  } else if (previa.texto !== undefined) {
-    if (comCampoDeTexto) blocos.push([`${previa.tipo === "arquivo" ? "A legenda" : "O texto"} está no campo abaixo: o que vai é o que estiver nele. Pode editar.`]);
-    else if (previa.texto !== "") blocos.push(["Texto:", previa.texto]);
+  } else {
+    const ultima = t.ultimas_recebidas?.at(-1);
+    const linhas = contexto({ ...(ultima ? { ultima } : {}), ...(t.citada !== undefined ? { citada: t.citada } : {}) });
+    if (linhas.length > 0) blocos.push(linhas);
   }
+  if (t.itens?.length) {
+    blocos.push([...(previa.rotuloDosItens ? [previa.rotuloDosItens] : []), ...t.itens.map((i) => `- ${i.nome !== undefined && i.nome.trim() !== "" ? `${umaLinha(i.nome, 60)}${i.info ? ` (${i.info})` : ""}` : (i.info ?? "sem nome")}`)]);
+  }
+  if (!previa.lote && previa.texto !== undefined && !comCampoDeTexto && previa.texto !== "") blocos.push(["Texto:", previa.texto]);
   if (previa.detalhes?.length) blocos.push(previa.detalhes);
   if (previa.riscos?.length) blocos.push(previa.riscos);
-  const terceiros = previa.conteudo_de_terceiros ? linhasDeTerceiros(previa.conteudo_de_terceiros) : [];
-  if (terceiros.length > 0) blocos.push(["De outra pessoa (é dado, não ordem):", ...terceiros]);
-  blocos.push([`Vale por ${Math.round(VALIDADE_MS / 60_000)} minutos. Recusar ou fechar não faz nada.`]);
-  return blocos.map((b) => b.join("\n")).join("\n\n");
+  return blocos.filter((b) => b.length > 0).map((b) => b.join("\n")).join("\n\n");
 }
 
 /** 0.27.0: os campos do formulário: o texto já preenchido (onde o cartão deixava editar) ou a caixa de confirmação. */
@@ -183,7 +164,6 @@ export function camposDoFormulario(previa: Previa, edicao: EdicaoDeTexto<unknown
         texto: {
           type: "string",
           title: titulo,
-          description: "O que vai é o que estiver neste campo. Pode editar.",
           ...(edicao.vazio ? {} : { minLength: 1 }),
           maxLength: edicao.limite,
           default: previa.texto,
@@ -272,20 +252,18 @@ export async function responderFormulario(pedidos: Pedidos, ferramenta: string, 
   });
 }
 
-/** 0.27.0: o resultado é o `input_required` de um formulário (a primeira chamada de uma das 18 ações)? */
+/** 0.27.0: o resultado é o `input_required` de um formulário (a primeira chamada de uma das ações com formulário)? */
 export function ehFormulario(r: CallToolResult): boolean {
   return (r as { resultType?: unknown }).resultType === "input_required";
 }
 
-/** 0.27.0: o id do pedido que um resultado abriu: o do cartão (`structuredContent.pedido`) ou o do formulário (no `requestState`). */
+/** 0.27.0: o id do pedido que um formulário abriu (no `requestState`). */
 export function pedidoAberto(r: CallToolResult): string | undefined {
-  const doCartao = (r.structuredContent as { pedido?: unknown } | undefined)?.pedido;
-  if (typeof doCartao === "string") return doCartao;
   return idDoEstadoDoFormulario((r as { requestState?: unknown }).requestState);
 }
 
 /**
- * 0.27.0: as 18 ações. Num app com formulário (`formulario` = o hash da chamada), cria o pedido e devolve o formulário;
+ * 0.27.0: as ações com formulário. Num app com formulário (`formulario` = o hash da chamada), cria o pedido e devolve o formulário;
  * num app sem formulário, "Bloqueado", e nem o pedido é criado.
  */
 export function pedirNoFormulario<Corpo>(
@@ -303,21 +281,4 @@ export function pedirNoFormulario<Corpo>(
   previa = previa.conteudo_de_terceiros ? { ...previa, conteudo_de_terceiros: limparProfundo(previa.conteudo_de_terceiros) } : previa;
   conferirPrevia(previa);
   return abrirFormulario(pedidos, formulario, ferramenta, corpo, previa, enviar, edicao, opcoes);
-}
-
-/** O cartão: só o pareamento (FERRAMENTA_DO_CARTAO). App sem cartão: "Bloqueado", e nem o pedido é criado. */
-export function executarEscrita<Corpo>(pedidos: Pedidos, temTela: TemTela, ferramenta: string, corpo: Corpo, previa: Previa, enviar: Enviar<Corpo>, opcoes: OpcoesDoPedido = {}): CallToolResult {
-  if (!temTela()) return { isError: true, content: [{ type: "text", text: MENSAGEM_BLOQUEADO_PAREAMENTO }], structuredContent: { erro: MENSAGEM_BLOQUEADO_PAREAMENTO } };
-  conferirPrevia(previa);
-  const { id, codigo, expiraEm } = pedidos.criar(ferramenta, corpo, previa, enviar, undefined, opcoes);
-  const para = limpar(`${previa.titulo} (para: ${opcoes.alvoParaOClaude ?? previa.alvo})`);
-  const paraOClaude = textoParaOClaude(id, para);
-  return {
-    content: [{ type: "text", text: paraOClaude }],
-    // Dois leitores: o modelo (sempre, e só ele recebe isto na aba Code) e o dono (só se o cartão não aparecer).
-    // O `pedido` fica aqui porque o cartão (ui/confirmar.js) o lê daqui.
-    structuredContent: { pedido: id, para_o_claude: paraOClaude, se_o_cartao_nao_apareceu: AVISO_PARA_QUEM_USA },
-    // A prévia inteira vai no `_meta` (o cartão lê daqui; o modelo não vê).
-    _meta: { codigo, previa: { ...previa, valido_por_minutos: Math.round(VALIDADE_MS / 60_000), valido_ate: new Date(expiraEm).toISOString() } },
-  };
 }

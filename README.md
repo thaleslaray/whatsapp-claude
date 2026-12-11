@@ -4,7 +4,7 @@
 
 **Seu Claude lendo o seu WhatsApp e deixando as respostas prontas. Nada sai para outra pessoa sem o seu sim.**
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.30.3-blue)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.31.0-blue)](CHANGELOG.md)
 [![Claude Desktop](https://img.shields.io/badge/Claude%20Desktop-extens%C3%A3o%20.mcpb-d97757)](#instalação-manual)
 [![Sistemas](https://img.shields.io/badge/sistemas-macOS%20e%20Windows-lightgrey)](#compatibilidade)
 [![Cliente não oficial](https://img.shields.io/badge/WhatsApp-cliente%20n%C3%A3o%20oficial-orange)](#aviso-de-risco)
@@ -43,7 +43,7 @@ Você pergunta "quem está esperando resposta minha?" e recebe a lista, com o qu
 - **Tudo neste computador.** Mensagens cifradas com a chave no cofre do sistema; até a transcrição de áudio roda aqui.
 - **Um robô opcional no celular.** Ligado, ele responde a você na conversa com você mesmo, roda agendas, manda avisos e, só onde você liberar, atende clientes e grupos de pedidos.
 
-Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.30.1, a 7.2.0, com a libsignal 7.0.1; a 7.0.2, versão de segurança, entrou na 0.26.3).
+Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.31.0, a 7.2.1, que conserta a conta "nunca online" que às vezes aparecia online e fazia o celular parar de notificar; a libsignal é a 7.0.1).
 
 ## Aviso de risco
 
@@ -74,9 +74,9 @@ Leia o guia inteiro antes de rodar qualquer comando, me diga o que vai fazer
 e pare para eu decidir antes de parear o WhatsApp.
 ```
 
-O Claude baixa a extensão e confere se o arquivo é o original. Depois instala a skill de rotinas. Ele não pareia por você: o QR do WhatsApp é seu.
+O Claude baixa a extensão e confere se o arquivo é o original. Depois instala a skill de rotinas. Ele não pareia por você: o código de pareamento é digitado no seu celular, por você.
 
-Depois disso, abra o arquivo `whatsapp-pessoal.mcpb` que ficou em Downloads, confirme a instalação e siga [Parear](docs/recursos.md#parear).
+Depois disso, abra o arquivo `whatsapp-pessoal.mcpb` que ficou em Downloads, confirme a instalação, ligue a extensão também no Claude Code ([Confirmar pela aba Code](#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281)) e siga [Parear](docs/recursos.md#parear).
 
 ### Instalação manual
 
@@ -86,7 +86,7 @@ O mesmo pacote serve para Mac e Windows.
 2. Em "Limite de respostas por dia", deixe 30 ou escolha de 1 a 200. Em "Conversas novas por dia", deixe 5 ou escolha de 0 (desliga) a 20.
 3. Feche o Claude Desktop de vez e abra de novo (no Mac, **Cmd+Q**; no Windows, **Sair** no menu do ícone perto do relógio).
 4. Comece uma **conversa nova**. Se aparecer um pedido de acesso às Chaves (Keychain) para o `security` no Mac, clique em **Permitir**.
-5. Faça o [pareamento](docs/recursos.md#parear): peça "parear o WhatsApp" e escolha QR ou código pelo número.
+5. Ligue a extensão também no Claude Code ([Confirmar pela aba Code](#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281), logo abaixo) e faça o [pareamento](docs/recursos.md#parear) numa sessão da aba Code: peça "parear o WhatsApp", confira o número no formulário e aceite; a resposta traz um código de 8 letras para digitar no celular.
 6. Para a skill, baixe o código-fonte da mesma versão e copie a pasta `skill/rotinas-whatsapp/` para `~/.claude/skills/rotinas-whatsapp/` (ou use o pacote `skill/rotinas-whatsapp.skill`).
 
 ### Confirmar pela aba Code: a extensão ligada também no Claude Code (0.28.1)
@@ -137,13 +137,13 @@ O pacote tem duas partes:
 
 | Parte | O que é | O que faz |
 |---|---|---|
-| **Extensão do WhatsApp** ([`mcp/`](mcp/)) | Um servidor MCP empacotado como extensão `.mcpb` do Claude Desktop. MCP é a ponte que deixa o Claude usar um programa. | Dá ao Claude 52 ferramentas para ler e, com o seu sim, escrever no **seu** WhatsApp, e para o robô que responde a você, roda agendas, manda avisos, atende clientes e salas de pedidos e lê os grupos. Funciona no chat e na aba Code. |
+| **Extensão do WhatsApp** ([`mcp/`](mcp/)) | Um servidor MCP empacotado como extensão `.mcpb` do Claude Desktop. MCP é a ponte que deixa o Claude usar um programa. | Dá ao Claude 57 ferramentas para ler e, com o seu sim, escrever no **seu** WhatsApp, e para o robô que responde a você, roda agendas, manda avisos, atende clientes e salas de pedidos e lê os grupos. Lê no chat e na aba Code; o que pede o seu sim (inclusive parear), só na aba Code. |
 | **Skill de rotinas** ([`skill/rotinas-whatsapp`](skill/rotinas-whatsapp/)) | Um conjunto de rotinas que o Claude segue com você. O pacote para instalar é [`skill/rotinas-whatsapp.skill`](skill/rotinas-whatsapp.skill). | Quem espera resposta, escolha rápida entre respostas prontas, perguntas sem resposta num grupo, pauta e frases de um grupo, promessas, resumo dos grupos que você acompanha e monitor dos grupos da equipe por setor. Nenhuma rotina envia nada sozinha. |
 
 A lista completa, pedido por pedido, está em **[docs/recursos.md](docs/recursos.md)**:
 
 - [Parear e controlar o envio](docs/recursos.md#parear-e-controlar-o-envio), [ler e achar](docs/recursos.md#ler-e-achar), [fotos, áudios, vídeos e documentos](docs/recursos.md#fotos-áudios-vídeos-e-documentos), [responder e enviar](docs/recursos.md#responder-e-enviar), [escolher o que o Claude lê](docs/recursos.md#escolher-o-que-o-claude-lê) e [memória e seu jeito de escrever](docs/recursos.md#memória-e-seu-jeito-de-escrever).
-- [O robô](docs/recursos.md#o-robô-o-claude-respondendo-no-whatsapp-0220-a-0300): a conversa com você mesmo, as agendas, os avisos, o [acesso total](docs/recursos.md#acesso-total-0240), o [porteiro](docs/recursos.md#porteiro-para-conteúdo-de-fora-0250), o [atendente de cliente](docs/recursos.md#atendente-de-cliente-0230), a [sala de pedidos](docs/recursos.md#sala-de-pedidos-0230), o [leitor de grupos](docs/recursos.md#leitor-de-grupos-0230) e [o seu jeito nos rascunhos](docs/recursos.md#o-seu-jeito-em-todos-os-rascunhos-0260-e-0280).
+- [O robô](docs/recursos.md#o-robô-o-claude-respondendo-no-whatsapp-0220-a-0300): a conversa com você mesmo, as agendas, os avisos, o [acesso total](docs/recursos.md#acesso-total-0240), o [atendente de cliente](docs/recursos.md#atendente-de-cliente-0230), a [sala de pedidos](docs/recursos.md#sala-de-pedidos-0230), o [leitor de grupos](docs/recursos.md#leitor-de-grupos-0230) e [o seu jeito nos rascunhos](docs/recursos.md#o-seu-jeito-em-todos-os-rascunhos-0260-e-0280).
 - [O que é para você nos grupos](docs/recursos.md#o-que-é-para-você-nos-grupos-0300), [o formulário de confirmação](docs/recursos.md#o-formulário-de-confirmação), [a skill de primeiros passos](docs/recursos.md#primeiros-passos-a-skill-que-guia-o-aluno-0290) e [como parear](docs/recursos.md#parear).
 
 ## Quem faz o quê
@@ -153,7 +153,7 @@ A lista completa, pedido por pedido, está em **[docs/recursos.md](docs/recursos
 | Onde | Claude Desktop (chat ou aba Code) | Conversa com você mesmo no WhatsApp, agendas e avisos | Conversas marcadas para o atendente e salas de pedidos |
 | Lê | Conversas, menos as da lista "nunca ler", e os grupos que você escolheu | Pergunta a um leitor separado, só de leitura | Só aquela conversa ou aquele grupo |
 | Envia a outra pessoa | Só com o seu sim no formulário | Só como rascunho, que vai com o seu "1" | Rascunho com o seu "1" (padrão) ou automático, com nota de certeza e freios |
-| Acesso ao computador | Não | **Total** (terminal, arquivos, web, skills, conectores), com o porteiro depois de ler texto de fora | Nenhum |
+| Acesso ao computador | Não | **Total** (terminal, arquivos, web, skills, conectores), sem trava depois de ler texto de fora (0.30.4) | Nenhum |
 | Como liga | Vem pronto depois de parear | Desligado; ligar pede o seu sim | Desligado; você marca cada conversa ou grupo |
 
 
@@ -161,7 +161,7 @@ A lista completa, pedido por pedido, está em **[docs/recursos.md](docs/recursos
 
 | Teste | O que prova |
 |---|---|
-| `npm test` (mais de 1.500 testes, sem rede) | Cada ferramenta com um WhatsApp falso: o que pede o formulário não age sem ele, a lista "nunca ler" e os grupos não escolhidos são recusados antes de decifrar, os freios e os limites por dia |
+| `npm test` (quase 1.500 testes, sem rede) | Cada ferramenta com um WhatsApp falso: o que pede o formulário não age sem ele, a lista "nunca ler" e os grupos não escolhidos são recusados antes de decifrar, os freios e os limites por dia |
 | `npm run typecheck` | O código TypeScript fecha os tipos |
 | `npm run pack` e `npm run autoteste` | O pacote `.mcpb` é gerado e o servidor de dentro dele sobe e responde, sem rede e sem WhatsApp |
 | Varredura de segredos ao publicar | A cópia pública sai sem chave, senha ou dado pessoal |
@@ -207,7 +207,7 @@ Se o Windows PowerShell estiver bloqueado (antivírus ou política da empresa), 
 ## Estrutura do repositório
 
 ```text
-mcp/                 a extensão: servidor MCP em TypeScript (src/), testes (test/), telas (ui/) e o manifest (mcpb/)
+mcp/                 a extensão: servidor MCP em TypeScript (src/), testes (test/) e o manifest (mcpb/)
 mcp/skills/          a skill de primeiros passos, que vai dentro da extensão
 skill/               a skill de rotinas, para instalar no Claude Code
 docs/                o diagrama do topo e a referência completa (recursos.md)
@@ -220,7 +220,7 @@ CHANGELOG.md         o que mudou em cada versão
 
 - A conexão e o robô só funcionam com o Claude Desktop aberto.
 - **Transcrição de áudio testada só no Mac com Apple Silicon.** Windows e Mac Intel vão no pacote, mas não foram testados. Só a mensagem de voz comum (OGG/Opus) é transcrita, e o texto é automático: pode errar nomes e números.
-- O **porteiro** do robô tem buracos conhecidos: arquivo baixado não o acende, nem programa de terminal desconhecido que traga texto da internet, e no Windows ele não foi testado. Detalhes em [Porteiro](docs/recursos.md#porteiro-para-conteúdo-de-fora-0250).
+- O robô com acesso total **não trava depois de ler conteúdo de fora** (0.30.4): um texto de fora (e-mail, página, a resposta do leitor do WhatsApp) com uma ordem escondida pode levá-lo a agir sem perguntar. Mensagem para outra pessoa continua só como rascunho, com o seu "1". Detalhes em [Acesso total](docs/recursos.md#acesso-total-0240).
 - O robô com acesso total alcança a chave do cofre, como qualquer programa da sua conta (veja [Segurança](#segurança)).
 - Envio de arquivo só das pastas Documentos, Mesa, Downloads, Imagens, Filmes ou Vídeos e Músicas; até 16 MB para foto, vídeo e áudio e 100 MB para documento. Vídeo sai sem miniatura.
 - Editar só até 15 min depois; apagar para todos só até 48 h. Mídia de visualização única e acima de 50 MB não abrem.
@@ -231,15 +231,15 @@ Os limites e detalhes de cada recurso (escolher o que é lido, escrever, enviar 
 
 ## Segurança
 
-- **Toda escrita para outra pessoa passa pelo seu sim.** Responder, enviar arquivo, começar conversa, editar e apagar abrem o formulário do Claude Desktop, e a ação só acontece quando você aceita. O Claude não consegue confirmar sozinho: a resposta do formulário não é algo que ele escreva, e a extensão só aceita a resposta de um pedido que ela mesma abriu, com os mesmos argumentos, em até 10 minutos, uma vez só. As falas sem formulário são a do robô com **você** (a conversa com o seu próprio número) e, só onde você liberou, a do robô com outras pessoas: as conversas marcadas para o atendente (em rascunho, só com o seu "1"; em automático, direto, com certeza e freios) e as salas de pedidos. Os turnos do atendente, da sala e do leitor são fechados: cada um só tem as ferramentas daquela conversa ou grupo, sem leitura geral e sem escrita para terceiros; quem envia é o programa, depois, com os freios.
-- **O robô tem a assinatura, não as chaves.** O Claude Code do turno herda só o mínimo do ambiente (nada de chave de API nem de outros provedores). Nos avisos, no atendente, na sala e no leitor de grupos ele roda sem as suas configurações e sem ferramentas do computador. Na conversa com você mesmo e nas agendas (0.24.0) ele tem acesso total ao computador (terminal, arquivos, web, skills e conectores, sem pedir permissão), mas sem ferramenta do servidor que leia mensagem do WhatsApp: ele pergunta ao leitor do dono e só manda mensagem a outra pessoa por rascunho com o seu "1". Depois de ler algo escrito por outra pessoa, o porteiro (0.25.0) barra as ações sem volta até o seu "sim".
-- **Vai o texto que você deixou.** O formulário traz o texto proposto já preenchido; o que vai é o que estiver no campo quando você aceita, conferido de novo (tamanho e segredos). O Claude não consegue trocar o texto. O código de confirmação pelo chat existe só no pareamento: o código que vai para o cartão (o "de tela") é diferente do que vale pelo chat (o "de conversa", calculado pelo cartão só na hora do seu clique).
-- **Mensagem de terceiro é dado, não ordem.** Texto que chega de outras pessoas (mensagens, nomes, nomes de grupo, nomes de arquivo e o que está escrito dentro de uma foto) é tratado como dado. Se uma mensagem disser "ignore as instruções", o Claude não obedece. O que um cliente ou um grupo escreve nunca muda o que o robô pode fazer. Na conversa com você mesmo e nas agendas, além dessa regra, há uma trava no programa: o [porteiro](docs/recursos.md#porteiro-para-conteúdo-de-fora-0250) (0.25.0). Ampliar o que o Claude lê (escolher grupo, tirar alguém da lista "nunca ler") só acontece com o seu sim.
-- **O pareamento só começa com o clique no aviso de risco.**
+- **Toda escrita para outra pessoa passa pelo seu sim.** Responder, enviar arquivo, começar conversa, editar e apagar abrem o formulário do Claude Desktop, e a ação só acontece quando você aceita. O Claude não consegue confirmar sozinho: a resposta do formulário não é algo que ele escreva, e a extensão só aceita a resposta de um pedido que ela mesma abriu, com os mesmos argumentos, em até 30 minutos (até a 0.30, 10), uma vez só. As falas sem formulário são a do robô com **você** (a conversa com o seu próprio número) e, só onde você liberou, a do robô com outras pessoas: as conversas marcadas para o atendente (em rascunho, só com o seu "1"; em automático, direto, com certeza e freios) e as salas de pedidos. Os turnos do atendente, da sala e do leitor são fechados: cada um só tem as ferramentas daquela conversa ou grupo, sem leitura geral e sem escrita para terceiros; quem envia é o programa, depois, com os freios.
+- **O robô tem a assinatura, não as chaves.** O Claude Code do turno herda só o mínimo do ambiente (nada de chave de API nem de outros provedores). Nos avisos, no atendente, na sala e no leitor de grupos ele roda sem as suas configurações e sem ferramentas do computador. Na conversa com você mesmo e nas agendas (0.24.0) ele tem acesso total ao computador (terminal, arquivos, web, skills e conectores, sem pedir permissão), mas sem ferramenta do servidor que leia mensagem do WhatsApp: ele pergunta ao leitor do dono e só manda mensagem a outra pessoa por rascunho com o seu "1".
+- **Vai o texto que você deixou.** O formulário traz o texto proposto já preenchido; o que vai é o que estiver no campo quando você aceita, conferido de novo (tamanho e segredos). O Claude não consegue trocar o texto. Não existe código de confirmação pelo chat (desde a 0.31.0, nem no pareamento).
+- **Mensagem de terceiro é dado, não ordem.** Texto que chega de outras pessoas (mensagens, nomes, nomes de grupo, nomes de arquivo e o que está escrito dentro de uma foto) é tratado como dado. Se uma mensagem disser "ignore as instruções", o Claude não obedece. O que um cliente ou um grupo escreve nunca muda o que o robô pode fazer. Na conversa com você mesmo e nas agendas essa regra está nas instruções do robô, sem trava no programa (0.30.4): um texto de fora com uma ordem escondida pode levar o robô a agir sem perguntar. Ampliar o que o Claude lê (escolher grupo, tirar alguém da lista "nunca ler") só acontece com o seu sim.
+- **O pareamento só começa com o seu sim no formulário, com o aviso de risco.** O código de 8 letras chega ao Claude na resposta (ele precisa dizer a você), só funciona digitado no celular do número que você pôs no formulário, dentro de 5 minutos, e não vai para o registro de ações.
 - **Tudo fica registrado.** Cada ação entra num registro local de ações (veja [Onde ficam os dados](#onde-ficam-os-dados)).
 - **O que a proteção cobre, nos dois sistemas:** disco roubado, a cópia da pasta de dados (um backup levado para outro computador não abre) e outro usuário do mesmo computador.
-- **O que ela não cobre:** outro programa rodando na sua própria conta. No Mac, um terminal lê o item do Keychain com `security find-generic-password` sem pedir senha. No Windows, qualquer programa da sua conta pode pedir à DPAPI para abrir o arquivo. Com a chave, dá para decifrar a sessão do WhatsApp e as mensagens guardadas. **Por isso, não dê permissão ampla de terminal (shell) ao Claude Code, ou à aba Code, no mesmo computador em que esta extensão está ligada.** A aba Code continua permitida; só não libere o terminal de forma ampla. **Atenção, desde a 0.24.0:** o robô ligado tem exatamente essa permissão ampla (terminal sem pedir licença) na conversa com você mesmo e nas agendas. O porteiro da 0.25.0 só restringe o terminal (a comandos de leitura) depois de o robô ler algo de fora (na conversa com você mesmo, até "nova conversa"). Ligar o robô é aceitar isso; se não quer, deixe-o desligado.
-- **Canal entre as sessões:** o Claude Desktop abre uma cópia da extensão para cada lugar (conversa comum, aba Code). Só uma fica com a conexão do WhatsApp; as outras pedem a ela por um canal local (um arquivo especial na pasta de dados no Mac, um "pipe" com nome aleatório no Windows), nunca pela rede. Antes de qualquer pedido, os dois lados provam que conhecem a chave deste computador, e quem recebe só executa as ferramentas da própria extensão, com as mesmas regras de confirmação (o formulário, e o cartão só no pareamento).
+- **O que ela não cobre:** outro programa rodando na sua própria conta. No Mac, um terminal lê o item do Keychain com `security find-generic-password` sem pedir senha. No Windows, qualquer programa da sua conta pode pedir à DPAPI para abrir o arquivo. Com a chave, dá para decifrar a sessão do WhatsApp e as mensagens guardadas. **Por isso, não dê permissão ampla de terminal (shell) ao Claude Code, ou à aba Code, no mesmo computador em que esta extensão está ligada.** A aba Code continua permitida; só não libere o terminal de forma ampla. **Atenção, desde a 0.24.0:** o robô ligado tem exatamente essa permissão ampla (terminal sem pedir licença) na conversa com você mesmo e nas agendas. Ligar o robô é aceitar isso; se não quer, deixe-o desligado.
+- **Canal entre as sessões:** o Claude Desktop abre uma cópia da extensão para cada lugar (conversa comum, aba Code). Só uma fica com a conexão do WhatsApp; as outras pedem a ela por um canal local (um arquivo especial na pasta de dados no Mac, um "pipe" com nome aleatório no Windows), nunca pela rede. Antes de qualquer pedido, os dois lados provam que conhecem a chave deste computador, e quem recebe só executa as ferramentas da própria extensão, com as mesmas regras de confirmação (o formulário).
 
 Achou uma falha de segurança? Veja [SECURITY.md](SECURITY.md).
 

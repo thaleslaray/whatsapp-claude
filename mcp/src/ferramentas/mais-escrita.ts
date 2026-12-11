@@ -34,7 +34,7 @@ import {
   TRABALHOS_EM_PARALELO,
   type AncoraSintetica,
 } from "../historico-em-lote.ts";
-import { alvoDe, ENVIO_DESLIGADO, LIMITE_DO_TEXTO, participanteDe, resolverParaEscrever } from "./escrita.ts";
+import { alvoDe, ENVIO_DESLIGADO, LIMITE_DO_TEXTO, paraDe, participanteDe, pertoDoLimite, resolverParaEscrever } from "./escrita.ts";
 
 /** O WhatsApp só aceita editar por 15 minutos. */
 export const JANELA_DA_EDICAO_MS = 15 * 60_000;
@@ -167,8 +167,8 @@ export function registrarMaisEscritas(server: McpServer, ctx: Contexto): void {
         texto,
         detalhes: [
           "Aviso: começar conversa com quem não tem o seu número é o comportamento que mais leva o WhatsApp a restringir ou banir a conta.",
-          `Conversas novas hoje: ${novasHoje} de ${limiteNovas}. Respostas hoje: ${hoje} de ${limite}.`,
-          "Antes de enviar, o WhatsApp mostra “digitando…” por 1 a 3 s. Você não aparece online.",
+          ...pertoDoLimite(novasHoje + 1, limiteNovas, "conversas novas"),
+          ...pertoDoLimite(hoje + 1, limite),
         ],
         botao: "Enviar",
       };
@@ -283,13 +283,12 @@ export function registrarMaisEscritas(server: McpServer, ctx: Contexto): void {
         tipo: "editar",
         titulo: "Editar mensagem no WhatsApp",
         alvo: alvoDe(banco, e),
+        para: paraDe(e),
         mensagem_atual: { texto: m.texto, data: dataIso(m.ts) },
         texto,
         ...(e.nome ? { conteudo_de_terceiros: { nome: e.nome } } : {}),
-        detalhes: [
-          "Quem recebeu vê a mensagem trocada, com a marca “editada”.",
-          `O WhatsApp só aceita até 15 minutos depois do envio (até ${new Date(m.ts + JANELA_DA_EDICAO_MS).toISOString().slice(11, 16)} UTC).`,
-        ],
+        // 0.31.0, ticket 03: saiu a hora-limite da edição (15 minutos do WhatsApp): o sim depois dela é recusado e nada muda.
+        detalhes: ["Quem recebeu vê a mensagem trocada, com a marca “editada”."],
         botao: "Editar",
       };
       const corpo: CorpoEdicao = { jid: e.jid, id: m.id, texto };
@@ -344,10 +343,11 @@ export function registrarMaisEscritas(server: McpServer, ctx: Contexto): void {
         tipo: "apagar",
         titulo: "Apagar mensagem para todos",
         alvo: alvoDe(banco, e),
+        para: paraDe(e),
         irreversivel: true,
         mensagem_atual: { texto: descricaoCurta(m) || `[${m.tipo}]`, data: dataIso(m.ts) },
         ...(e.nome ? { conteudo_de_terceiros: { nome: e.nome } } : {}),
-        detalhes: ["Ação sem volta: a mensagem some para todos; no lugar fica “Mensagem apagada”."],
+        detalhes: ["A mensagem some para todos; no lugar fica “Mensagem apagada”."],
         botao: "Apagar para todos",
       };
       const corpo: CorpoExclusao = { jid: e.jid, id: m.id };

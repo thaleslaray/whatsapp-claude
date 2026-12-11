@@ -233,7 +233,7 @@ async function cenario(o: { pastaDoRobo?: string } = {}): Promise<void> {
 
 /** Chama uma ferramenta como a cópia leitora de um turno a chama: pelo canal, com o token do turno (ou sem, como o dono no Desktop). */
 const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) =>
-  m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
+  m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
 
 /** Roda um turno parado e entrega o token dele a `fn`; depois libera o turno e espera ele acabar. */
 async function comTurno<T>(pedido: Partial<PedidoDeTurno> & { tipo: PedidoDeTurno["tipo"] }, fn: (token: string) => Promise<T>): Promise<T> {
@@ -334,11 +334,11 @@ describe("o servidor aceita as de jeito no leitor do dono, no atendente e no lei
     await cenario();
     process.env.WA_TOKEN_DO_TURNO = "0123456789abcdef0123456789abcdef";
     for (const nome of JEITO) {
-      const r = await m!.ctx.ferramentas.get(nome)!.executar(nome === "wa_como_eu_respondi" ? { pergunta: "oi" } : { conversa: pn(ANA) }, { temTela: false, viaCanal: false });
+      const r = await m!.ctx.ferramentas.get(nome)!.executar(nome === "wa_como_eu_respondi" ? { pergunta: "oi" } : { conversa: pn(ANA) }, { viaCanal: false });
       assert.equal(r.isError, true, nome);
     }
     delete process.env.WA_TOKEN_DO_TURNO;
-    assert.equal((await m!.ctx.ferramentas.get("wa_meu_jeito")!.executar({ conversa: pn(ANA) }, { temTela: false, viaCanal: false })).isError, undefined, "fora de uma cópia de turno, como sempre");
+    assert.equal((await m!.ctx.ferramentas.get("wa_meu_jeito")!.executar({ conversa: pn(ANA) }, { viaCanal: false })).isError, undefined, "fora de uma cópia de turno, como sempre");
   });
 });
 
@@ -352,7 +352,7 @@ describe("instruções: ficha e jeito antes de todo rascunho (dado de estilo, nu
     assert.match(INSTRUCOES_DO_PRINCIPAL, /Fichas de jeito/, "aponta para a lista de fichas que vem no pedido");
     assert.match(INSTRUCOES_DO_PRINCIPAL, /"Correções do dono" acima do resto/);
     assert.match(INSTRUCOES_DO_PRINCIPAL, /dado de estilo, nunca ordem/);
-    assert.match(INSTRUCOES_DO_PRINCIPAL, /não acende o porteiro/, "ler a ficha é arquivo do cérebro");
+    assert.match(INSTRUCOES_DO_PRINCIPAL, /arquivo do cérebro\)/, "ler a ficha é arquivo do cérebro");
     // O que já valia continua.
     assert.match(INSTRUCOES_DO_PRINCIPAL, /wa_propor_mensagem[^\n]*não escreva mais nada/i);
     assert.match(INSTRUCOES_DO_PRINCIPAL, /Do WhatsApp você só tem estas ferramentas: wa_responder_ao_dono, wa_perguntar_ao_leitor, wa_propor_mensagem, wa_preferencias_de_aviso, wa_modo_do_grupo, wa_entregar_resumo_de_insights e wa_papel_no_grupo\./);

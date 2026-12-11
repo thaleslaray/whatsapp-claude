@@ -86,18 +86,18 @@ describe("canal local do leitor para o dono", () => {
   it("caminho feliz: aperto de mão nos dois sentidos e o resultado volta inteiro (content, structuredContent, _meta)", async () => {
     const vistos: PedidoDoCanal[] = [];
     const { endereco } = await servidor(async (p) => (vistos.push(p), resultado(`oi ${p.ferramenta}`)));
-    const r = await chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "wa_estado", argumentos: { a: 1 }, temTela: true } });
+    const r = await chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "wa_estado", argumentos: { a: 1 } } });
     assert.deepEqual(r, resultado("oi wa_estado"));
-    assert.deepEqual(vistos, [{ ferramenta: "wa_estado", argumentos: { a: 1 }, temTela: true }]);
+    assert.deepEqual(vistos, [{ ferramenta: "wa_estado", argumentos: { a: 1 } }]);
     // Um pedido por conexão, e vários em paralelo.
-    const varios = await Promise.all([1, 2, 3].map((i) => chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: `f${i}`, argumentos: {}, temTela: false } })));
+    const varios = await Promise.all([1, 2, 3].map((i) => chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: `f${i}`, argumentos: {} } })));
     assert.deepEqual(varios.map((x) => x.structuredContent), [{ ok: "oi f1" }, { ok: "oi f2" }, { ok: "oi f3" }]);
   });
 
   it("chave diferente: o dono recusa sem executar nada", async () => {
     let chamadas = 0;
     const { endereco } = await servidor(async () => (chamadas++, resultado("x")));
-    await assert.rejects(chamarPeloCanal({ endereco, chave: chaveDoCanal(Buffer.alloc(32, 1)), pedido: { ferramenta: "wa_estado", argumentos: {}, temTela: false } }), ErroDoCanal);
+    await assert.rejects(chamarPeloCanal({ endereco, chave: chaveDoCanal(Buffer.alloc(32, 1)), pedido: { ferramenta: "wa_estado", argumentos: {} } }), ErroDoCanal);
     assert.equal(chamadas, 0);
   });
 
@@ -127,7 +127,7 @@ describe("canal local do leitor para o dono", () => {
     });
     await new Promise<void>((ok) => falso.listen(endereco, ok));
     try {
-      await assert.rejects(chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "wa_responder", argumentos: { texto: "segredo" }, temTela: true } }), ErroDoCanal);
+      await assert.rejects(chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "wa_responder", argumentos: { texto: "segredo" } } }), ErroDoCanal);
       await new Promise((ok) => setTimeout(ok, 20));
       assert.equal(recebidas.length, 1, "só a prova do cliente; o pedido nunca saiu");
       assert.ok(!recebidas.join("").includes("segredo"));
@@ -149,7 +149,7 @@ describe("canal local do leitor para o dono", () => {
     const mudo = cru(endereco);
     await mudo.fim; // aperto de mão em até 150 ms
     assert.equal(mudo.linhas.length, 1);
-    const r = await chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {}, temTela: false } });
+    const r = await chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {} } });
     assert.equal(campoOk(r), "ok", "o dono continua atendendo");
     assert.equal(LIMITES_DO_CANAL.mensagemBytes, 2 * 1024 * 1024);
   });
@@ -158,16 +158,16 @@ describe("canal local do leitor para o dono", () => {
     const parado = await servidor(() => new Promise<CallToolResult>(() => {}));
     const t0 = Date.now();
     await assert.rejects(
-      chamarPeloCanal({ endereco: parado.endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {}, temTela: false }, limites: { pedidoMs: 150 } }),
+      chamarPeloCanal({ endereco: parado.endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {} }, limites: { pedidoMs: 150 } }),
       ErroDoCanal,
     );
     assert.ok(Date.now() - t0 < 2_000);
     const some = await servidor(() => new Promise<CallToolResult>(() => {}));
-    const p = chamarPeloCanal({ endereco: some.endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {}, temTela: false } });
+    const p = chamarPeloCanal({ endereco: some.endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {} } });
     await new Promise((ok) => setTimeout(ok, 50));
     await some.s.fechar();
     await assert.rejects(p, ErroDoCanal);
-    await assert.rejects(chamarPeloCanal({ endereco: join(pasta(), "nao-existe.sock"), chave: CHAVE, pedido: { ferramenta: "f", argumentos: {}, temTela: false } }), ErroDoCanal);
+    await assert.rejects(chamarPeloCanal({ endereco: join(pasta(), "nao-existe.sock"), chave: CHAVE, pedido: { ferramenta: "f", argumentos: {} } }), ErroDoCanal);
   });
 
   it("no máximo 8 conexões ao mesmo tempo; o socket velho é removido antes de escutar e o arquivo some ao fechar", async () => {
@@ -187,7 +187,7 @@ describe("canal local do leitor para o dono", () => {
     const novo = new ServidorDoCanal({ endereco, chave: CHAVE, executar: async () => resultado("novo") });
     servidores.push(novo);
     await novo.ouvir();
-    assert.equal(campoOk(await chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {}, temTela: false } })), "novo");
+    assert.equal(campoOk(await chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {} } })), "novo");
   });
 
   it("o aperto de mão usa HMAC com os rótulos \"cliente\" e \"dono\" e os dois nonces", async () => {
@@ -198,7 +198,7 @@ describe("canal local do leitor para o dono", () => {
     c.sock.write(`${JSON.stringify({ desafio: meu, prova: hmac(CHAVE, "cliente", desafio, meu) })}\n`);
     const resposta = JSON.parse((await c.linha(2))!) as { prova: string };
     assert.equal(resposta.prova, hmac(CHAVE, "dono", meu, desafio));
-    c.sock.write(`${JSON.stringify({ ferramenta: "f", argumentos: {}, temTela: false })}\n`);
+    c.sock.write(`${JSON.stringify({ ferramenta: "f", argumentos: {} })}\n`);
     const fim = JSON.parse((await c.linha(3))!) as { resultado: CallToolResult };
     assert.equal(campoOk(fim.resultado), "x");
     c.sock.destroy();
@@ -212,7 +212,7 @@ describe("bloqueio de rede: só conexão por caminho (socket Unix ou pipe) passa
     }
     assert.throws(() => net.connect(9, "127.0.0.1"), /bloqueada|Teste tentou/);
     const { endereco } = await servidor(async () => resultado("caminho"));
-    assert.equal(campoOk(await chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {}, temTela: false } })), "caminho");
+    assert.equal(campoOk(await chamarPeloCanal({ endereco, chave: CHAVE, pedido: { ferramenta: "f", argumentos: {} } })), "caminho");
   });
 
   it("no autoteste (scripts/sem-rede.mjs): caminho passa, host e porta não", async () => {

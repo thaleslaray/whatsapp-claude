@@ -10,7 +10,7 @@ Neste guia, **passo** é um passo deste arquivo.
 
 1. **Antes do primeiro comando**, mande à pessoa esta mensagem e espere ela dizer que pode:
    > Vou instalar duas coisas: a skill de rotinas, em `~/.claude/skills/rotinas-whatsapp/`, e o arquivo da extensão do WhatsApp, em `~/Downloads/whatsapp-pessoal.mcpb`. Ainda não vou instalar a extensão nem parear o WhatsApp, só baixar e conferir se o arquivo é o original. Atenção: este é um cliente não oficial, que viola os termos do WhatsApp e pode levar ao banimento do seu número. Posso começar?
-2. **Nunca pareie o WhatsApp pela pessoa.** O QR é dela, lido com o celular dela. Não peça, não leia e não mostre QR, código de pareamento nem dado de conversa.
+2. **Nunca pareie o WhatsApp pela pessoa.** Quem pede o pareamento, aceita o aviso de risco e digita o código no celular é ela. Não chame `wa_parear`, não peça e não mostre código de pareamento nem dado de conversa.
 3. **Pare e pergunte** quando:
    - algum comando pedir senha ou `sudo`;
    - algum comando pedir login;
@@ -107,9 +107,9 @@ Depois, rode este bloco inteiro numa chamada só. Ele baixa o pacote da skill da
 1. Abra `~/Downloads/whatsapp-pessoal.mcpb` com dois cliques no Finder e confirme a instalação. Não há senha nem chave para preencher.
 2. Em "Limite de respostas por dia", deixe 30 ou escolha de 1 a 200. Em "Conversas novas por dia", deixe 5 ou escolha de 0 (desliga) a 20. Quanto menor, mais seguro para o número.
 3. Feche o Claude Desktop por completo com **Cmd+Q** e abra de novo. Se aparecer um pedido de acesso às Chaves (Keychain) para o `security`, clique em **Permitir**.
-4. Comece uma **conversa nova**.
-5. Peça ao Claude: **"parear o WhatsApp"**. Leia o aviso de risco no cartão e, só se concordar, clique em **"Entendo o risco, mostrar o QR"**.
-6. No celular, abra **WhatsApp > Configurações > Aparelhos conectados > Conectar um aparelho** e leia o QR do cartão. O QR muda sozinho a cada 60 s.
+4. Ligue a extensão também no Claude Code, com o comando da seção [Confirmar pela aba Code](https://github.com/thaleslaray/whatsapp-claude/blob/main/README.md#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281) do README. É essa cópia que mostra o formulário de confirmação, e o pareamento é por ele.
+5. Abra uma sessão nova na **aba Code** e peça ao Claude: **"parear o WhatsApp"**. No formulário, leia o aviso de risco, confira o número do WhatsApp (com DDI e DDD) e, só se concordar, aceite.
+6. A resposta traz um código de 8 letras. No celular, abra **WhatsApp > Configurações > Aparelhos conectados > Conectar um aparelho > Conectar com número de telefone** e digite o código em até 5 minutos.
 7. Para usar as rotinas, comece uma conversa nova e peça "olha meu WhatsApp", ou digite `/rotinas-whatsapp`. Se a skill não aparecer, feche o Claude Desktop com Cmd+Q, abra de novo e tente numa conversa nova.
 
-O envio de mensagens começa **desligado**. Nada sai sem o sim da pessoa no formulário do Claude Desktop (aba Code; desde a 0.27.0, no lugar do cartão).
+O envio de mensagens começa **desligado**. Nada sai sem o sim da pessoa no formulário do Claude Desktop (aba Code).

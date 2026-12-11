@@ -16,7 +16,7 @@ import type { Banco, EntradaIndice, MensagemGuardada } from "../banco.ts";
 import type { Previa } from "../confirmacao.ts";
 import type { Chamada, Contexto } from "../contexto.ts";
 import { ABERTURAS_POR_DIA } from "../config.ts";
-import { HOSTS_DO_MODELO, pastaDosModelos } from "../modelo.ts";
+import { HOSTS_DO_MODELO } from "../modelo.ts";
 import { registrarEscrita, respostaJson } from "../respostas.ts";
 import { DURACAO_MAXIMA_S, ehOggOpus, promptDaTranscricao, type Trabalho } from "../transcricao.ts";
 import { resolverParaEscrever } from "./escrita.ts";
@@ -154,14 +154,13 @@ export function registrarTranscricao(server: McpServer, ctx: Contexto): void {
       if (est.situacao !== "pronto") {
         const previa: Previa = {
           tipo: "modelo",
-          titulo: "Baixar o modelo de transcrição",
+          // 0.31.0, ticket 03: o tamanho e a origem no título; saíram a pasta, a cifra e a conferência do arquivo (mecanismo:
+          // é um arquivo público, igual para todo mundo).
+          titulo: `Baixar o modelo de transcrição: ${MB(ctx.modelo.esperado.tamanho)} MB, de huggingface.co, uma vez só`,
           alvo: "este computador",
           detalhes: [
             ...(est.situacao === "erro" ? [`Aviso: a tentativa anterior não deu certo. ${est.motivo}`] : []),
-            `Baixar o modelo de transcrição, ${MB(ctx.modelo.esperado.tamanho)} MB, de huggingface.co, uma vez só.`,
             "Com ele, os áudios são transcritos NESTE computador; nenhum áudio sai daqui para ser transcrito.",
-            `Fica em ${pastaDosModelos(ctx.config.dirDados)}, sem cifra (é um arquivo público, igual para todo mundo). O wa_desconectar não o apaga.`,
-            "O arquivo é conferido (sha256) no fim; se não conferir, é apagado.",
           ],
           botao: "Baixar o modelo",
         };

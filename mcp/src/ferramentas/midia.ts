@@ -45,7 +45,7 @@ import { garantirPasta } from "../pasta.ts";
 import { marcaDoRascunho } from "../jeito.ts";
 import { registrarEscrita, registrarEscritaDireta } from "../respostas.ts";
 import { aprenderComOEnvio, contarDesistencia } from "./jeito.ts";
-import { alvoDe, ENVIO_DESLIGADO, LIMITE_DO_TEXTO, participantesDoGrupo, resolverParaEscrever } from "./escrita.ts";
+import { alvoDe, ENVIO_DESLIGADO, LIMITE_DO_TEXTO, paraDe, paraOGrupo, participantesDoGrupo, pertoDoLimite, resolverParaEscrever } from "./escrita.ts";
 
 /** A frase que toda resposta do wa_abrir_midia leva sobre o arquivo gravado. */
 export const FRASE_SEM_CIFRA = "O arquivo ficou sem cifra, fora da pasta de dados da extensão, porque o dono pediu para abrir; o wa_desconectar não o apaga.";
@@ -345,32 +345,25 @@ export function registrarMidia(server: McpServer, ctx: Contexto): void {
       const nome = basename(real);
       const previa: Previa = {
         tipo: "arquivo",
-        titulo: "Enviar arquivo no WhatsApp",
+        // 0.31.0, ticket 03: o tipo no título ("Enviar imagem"); o arquivo numa linha (o caminho real e o tamanho legível).
+        titulo: `Enviar ${rotulo} no WhatsApp`,
         alvo: alvoDe(banco, e),
-        ...(e.grupo
-          ? { destaque: `ENVIO PARA GRUPO: ${participantes ? `${participantes} participantes vão receber` : "todos os participantes vão receber (não consegui saber quantos)"} este arquivo.` }
-          : {}),
+        para: paraDe(e),
+        ...(e.grupo ? { destaque: paraOGrupo(participantes, " este arquivo") } : {}),
         arquivo: {
           nome,
           tipo: tipo === "figurinha" ? `${rotulo} (${mimetype}, ${FIGURINHA_LADO}x${FIGURINHA_LADO})` : `${rotulo} (${mimetype})`,
-          tamanho: `${tamanhoLegivel(st.size)} (${st.size} bytes)`,
+          tamanho: tamanhoLegivel(st.size),
           caminho: real,
           // 0.27.0: a foto em si não vai mais (o formulário do app mostra texto): ficam o nome, o tipo, o tamanho e o caminho.
         },
         // Mensagem de voz e figurinha não levam legenda: o formulário não mostra campo de texto.
         ...(tipo === "nota_de_voz" || tipo === "figurinha" ? {} : { texto: legenda ?? "" }),
         ...(e.nome ?? nomeDoGrupo ? { conteudo_de_terceiros: { nome: (e.nome ?? nomeDoGrupo)! } } : {}),
+        // 0.31.0, ticket 03: saíram o "se o arquivo mudar, o sim não envia", a miniatura e o "digitando…" (mecanismo).
         detalhes: [
           ...(resolve(arquivo) !== real ? [`Aviso: o caminho pedido (${arquivo}) é um atalho; o arquivo que sai é o do caminho real acima.`] : []),
-          `Respostas hoje: ${hoje} de ${limite}.`,
-          "Se o arquivo mudar depois deste pedido, o sim não envia.",
-          tipo === "imagem"
-            ? "A miniatura da foto é feita depois do seu sim (JPEG e PNG); se não der, a foto sai sem miniatura."
-            : tipo === "video"
-              ? "Vídeo vai sem miniatura (quem recebe vê o vídeo ao abrir)."
-              : tipo === "figurinha"
-                ? "Figurinha vai sem legenda e sem miniatura (quem recebe vê a própria figurinha). Antes de enviar, o WhatsApp mostra “digitando…” por 1 a 3 s."
-                : "Antes de enviar, o WhatsApp mostra “digitando…” por 1 a 3 s. Você não aparece online.",
+          ...pertoDoLimite(hoje + 1, limite),
         ],
         botao: "Enviar",
       };

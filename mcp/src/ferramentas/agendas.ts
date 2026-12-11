@@ -86,20 +86,21 @@ export function registrarAgendas(server: McpServer, ctx: Contexto): void {
       const idNovo = pronta.id;
       const mudando = args.id !== undefined;
       const horario = pronta.cron !== undefined ? `Repete: ${pronta.cron} (fuso ${pronta.fuso})` : `Uma vez só: ${pronta.uma_vez_em} (fuso ${pronta.fuso})`;
+      // 0.31.0, ticket 03: o nome no título; saiu o "sem novidade, não manda nada" (mecanismo). "Só roda com o robô ligado"
+      // virou aviso, só quando o robô está desligado.
       const previa: Previa = {
         tipo: "agenda",
-        titulo: mudando ? "Mudar uma agenda do robô" : "Criar uma agenda do robô",
+        titulo: `${mudando ? "Mudar uma agenda do robô" : "Criar uma agenda do robô"}: ${pronta.nome}`,
         alvo: "a conversa com você mesmo",
         detalhes: [
-          `Nome: ${pronta.nome}`,
           horario,
           pronta.ligada
             ? pronta.proxima_em !== undefined
               ? `Próxima vez: ${quando(pronta.proxima_em, pronta.fuso)}`
               : "Ligada"
             : "Fica desligada (salva, sem rodar)",
-          `O robô faz isto na hora (e manda o resultado só para você): ${pronta.instrucao}`,
-          "Sem novidade, a agenda que se repete não manda nada. Só roda com o robô ligado.",
+          `O robô faz isto na hora e manda o resultado só para você: ${pronta.instrucao}`,
+          ...(pronta.ligada && !banco.roboLigado() ? ["Aviso: o robô está desligado; a agenda só roda com ele ligado."] : []),
         ],
         botao: mudando ? "Salvar mudança" : "Criar agenda",
       };

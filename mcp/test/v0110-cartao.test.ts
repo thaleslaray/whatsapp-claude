@@ -8,12 +8,14 @@
 // 0.27.0, ticket 04: o cartão ficou só no pareamento; as ações de mensagem e de listas devolvem o formulário do app. A
 // mesma comparação vale para ele (o formulário é igual direto e pelo canal do leitor), e o diagnóstico continua, com a
 // forma "formulario".
+// 0.31.0, ticket 01: a tela saiu do produto (o pareamento também é formulário). Saíram o teste do HTML do cartão nos dois
+// endereços e os campos da tela no diagnóstico (se o cliente declarou tela, se leu o HTML, qual endereço, o `_meta`); o
+// evento guarda o nome de antes.
 
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { CaixaPreta } from "../src/caixa-preta.ts";
-import { URI_TELA, URI_TELA_FIXA } from "../src/escrita.ts";
 import { ANA, assentar, chamarCru, conectar, conectarCliente, formularioDe, GRUPO, ligarEnvio, montar, OUTRO_GRUPO, pn, type Montagem, type Resultado } from "./ajuda.ts";
 import { msg } from "./socket-falso.ts";
 
@@ -104,36 +106,23 @@ describe("0.11.0: a resposta (0.27.0: o formulário) é a mesma em todos os cami
       const peloLeitor = await chamarCru(cLeitor, nome, args);
       assert.equal(direto.resultType, "input_required", JSON.stringify(direto));
       assert.deepEqual(forma(peloLeitor), forma(direto), nome);
-      // 0.27.0: nenhum dos dois processos anuncia o cartão para estas ferramentas; o pareamento anuncia, igual nos dois.
+      // 0.27.0: nenhum dos dois processos anuncia o cartão para estas ferramentas (0.31.0: nem o pareamento).
       assert.equal(await anuncio(cDono, nome), undefined);
       assert.equal(await anuncio(cLeitor, nome), undefined);
     }
-    assert.deepEqual(await anuncio(cLeitor, "wa_parear"), await anuncio(cDono, "wa_parear"));
-    assert.deepEqual(await anuncio(cDono, "wa_parear"), { ui: { resourceUri: URI_TELA }, "ui/resourceUri": URI_TELA });
+    assert.equal(await anuncio(cLeitor, "wa_parear"), undefined);
+    assert.equal(await anuncio(cDono, "wa_parear"), undefined);
   });
 
-  it("o HTML do cartão é o mesmo nos dois processos e nos dois endereços", async () => {
-    const { cDono, cLeitor } = await donoELeitor();
-    const ler = async (c: Cliente, uri: string) => (await c.readResource({ uri })).contents[0] as Obj;
-    const base = await ler(cDono, URI_TELA);
-    assert.equal(typeof base.text, "string");
-    for (const [c, uri] of [[cDono, URI_TELA_FIXA], [cLeitor, URI_TELA], [cLeitor, URI_TELA_FIXA]] as const) {
-      const r = await ler(c, uri);
-      assert.equal(r.text, base.text);
-      assert.equal(r.mimeType, base.mimeType);
-      assert.deepEqual(r._meta, base._meta);
-    }
-  });
-
-  it("logo depois da partida: a chamada que chega antes de o papel ser decidido dá a mesma resposta, e o cartão já está registrado", async () => {
+  it("logo depois da partida: a chamada que chega antes de o papel ser decidido dá a mesma resposta (0.31.0: e não há recurso de tela)", async () => {
     const { dono, cDono } = await donoELeitor();
     const direto = await chamarCru(cDono, "wa_responder", { conversa: pn(ANA), texto: "chego às 8" });
     const novo = await montar({ dir: dono.dir, pareada: false });
     montagens.push(novo);
     const c = await cliente(novo);
-    // Antes da partida acabar: o recurso de UI já existe (registrado na criação do servidor, antes de conectar).
+    // 0.31.0: antes da partida acabar, nenhum recurso de tela (a tela saiu do produto).
     const recursos = (await c.listResources()).resources.map((r) => r.uri);
-    assert.ok(recursos.includes(URI_TELA) && recursos.includes(URI_TELA_FIXA), recursos.join(","));
+    assert.ok(!recursos.some((u) => u.startsWith("ui://")), recursos.join(","));
     const partida = novo.ctx.partida();
     const cedo = await chamarCru(c, "wa_responder", { conversa: pn(ANA), texto: "chego às 8" });
     await partida;
@@ -142,32 +131,30 @@ describe("0.11.0: a resposta (0.27.0: o formulário) é a mesma em todos os cami
 });
 
 describe("0.11.0: diagnóstico do cartão na caixa-preta (sem conteúdo)", () => {
-  it("cada resposta das ações de confirmação vira `cartao_respondido`: direto, pelo canal e repassado; se o cliente já leu o HTML; nada de conteúdo", async () => {
+  it("cada resposta das ações de confirmação vira `cartao_respondido`: direto, pelo canal e repassado; nada de conteúdo", async () => {
     const { cDono, cLeitor, cxDono, cxLeitor } = await donoELeitor();
     await chamarCru(cDono, "wa_responder", { conversa: pn(ANA), texto: "segredo 5511912345678 chego às 8" });
-    await cDono.readResource({ uri: URI_TELA_FIXA });
     await chamarCru(cDono, "wa_responder", { conversa: pn(ANA), texto: "de novo" });
     await chamarCru(cLeitor, "wa_responder", { conversa: pn(ANA), texto: "pelo leitor" });
     await chamarCru(cDono, "wa_estado");
     const doDono = cxDono.eventos("cartao_respondido");
     // wa_envio (o formulário de ligar e a volta dele), as duas respostas diretas e a que veio pelo canal.
     const diretos = doDono.filter((e) => e.via === "direto");
-    assert.deepEqual(diretos.map((e) => [e.ferramenta, e.forma, e.tela_lida_nesta_sessao, e.endereco_lido]), [
-      ["wa_envio", "formulario", false, null],
-      ["wa_envio", "formulario_respondido", false, null],
-      ["wa_responder", "formulario", false, null],
-      ["wa_responder", "formulario", true, "fixo"],
+    assert.deepEqual(diretos.map((e) => [e.ferramenta, e.forma]), [
+      ["wa_envio", "formulario"],
+      ["wa_envio", "formulario_respondido"],
+      ["wa_responder", "formulario"],
+      ["wa_responder", "formulario"],
     ]);
     const pelaCanal = doDono.filter((e) => e.via === "pelo_canal");
     assert.equal(pelaCanal.length, 1);
-    assert.equal(pelaCanal[0]!.tela_lida_nesta_sessao, null);
     const doLeitor = cxLeitor.eventos("cartao_respondido");
     assert.equal(doLeitor.length, 1);
     assert.equal(doLeitor[0]!.via, "repassado_ao_dono");
     assert.equal(doLeitor[0]!.papel, "leitor");
     for (const e of [...doDono, ...doLeitor]) {
-      assert.equal(e.com_tela, true);
-      assert.equal(e.meta_na_resposta, false, "o formulário não tem `_meta`");
+      // 0.31.0: sem os campos da tela.
+      for (const campo of ["com_tela", "meta_na_resposta", "tela_lida_nesta_sessao", "endereco_lido"]) assert.equal(campo in e, false, campo);
       assert.ok(e.forma === "formulario" || e.forma === "formulario_respondido", String(e.forma));
       assert.equal(typeof e.tamanho, "number");
     }
@@ -183,10 +170,7 @@ describe("0.11.0: diagnóstico do cartão na caixa-preta (sem conteúdo)", () =>
     fechamentos.push(fechar);
     await chamarCru(semTela, "wa_responder", { conversa: pn(ANA), texto: "oi" });
     await chamarCru(cDono, "wa_responder", { conversa: "5511900000000", texto: "oi" });
-    const formas = cxDono.eventos("cartao_respondido").slice(-2).map((e) => [e.forma, e.com_tela, e.meta_na_resposta]);
-    assert.deepEqual(formas, [
-      ["bloqueado", false, false],
-      ["erro", true, false],
-    ]);
+    const formas = cxDono.eventos("cartao_respondido").slice(-2).map((e) => e.forma);
+    assert.deepEqual(formas, ["bloqueado", "erro"]);
   });
 });

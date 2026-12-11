@@ -144,7 +144,7 @@ async function cenario(o: Opcoes = {}): Promise<void> {
 }
 
 const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) =>
-  m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
+  m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
 
 /** Roda um turno parado (MODO:espera ou MODO:acao) e entrega o token dele a `fn`; depois libera o turno e espera ele acabar. */
 async function comTurno<T>(pedido: Partial<PedidoDeTurno> & { tipo: PedidoDeTurno["tipo"] }, fn: (token: string) => Promise<T>): Promise<T> {

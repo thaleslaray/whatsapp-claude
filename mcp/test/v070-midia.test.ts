@@ -377,9 +377,10 @@ describe("enviar arquivo (wa_enviar_arquivo)", () => {
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: atalho, legenda: "segue" });
     assert.equal(previa.isError, undefined, textoDe(previa));
     const f = formularioDe(previa);
-    assert.match(f.message, /^Enviar arquivo no WhatsApp/);
-    assert.match(f.message, /Arquivo: relatorio\.pdf\nTipo: documento[^\n]*\nTamanho: [^\n]*(bytes|KB)/);
-    assert.ok(f.message.includes(`Caminho: ${(await import("node:fs")).realpathSync(real)}`), "o caminho real, não o do atalho");
+    // 0.31.0, ticket 03: o tipo no título e o arquivo numa linha, com o caminho real e o tamanho.
+    assert.match(f.message, /^Enviar documento no WhatsApp/);
+    assert.ok(f.message.includes(`Arquivo: ${(await import("node:fs")).realpathSync(real)} (`), "o caminho real, não o do atalho");
+    assert.match(f.message, /é um atalho; o arquivo que sai é o do caminho real acima/);
     assert.equal(f.requestedSchema.properties.texto!.default, "segue");
     assert.equal(envios(s).length, 0, "nada sem o sim");
     const r = await clicar(c, previa, "segue o relatório");

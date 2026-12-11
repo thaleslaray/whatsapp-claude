@@ -1,6 +1,6 @@
 // Ajudantes comuns a todas as ferramentas (adaptado do MCP do Instagram, src/respostas.ts):
-// - registrarLeitura / registrarEscritaDireta / registrarEscrita (0.27.0: com o formulário do app; só o pareamento com
-//   cartão) / registrarApoioDeConfirmacao, que já põem as anotações, o prefixo wa_ e, nas de cartão, o endereço do cartão;
+// - registrarLeitura / registrarEscritaDireta / registrarEscrita (0.27.0: com o formulário do app; 0.31.0: o pareamento
+//   também, e o cartão saiu do produto), que já põem as anotações e o prefixo wa_;
 // - respostaJson: structuredContent + o mesmo JSON em texto;
 // - todo erro vira resultado `isError` com texto limpo de segredos, e TAMBÉM em structuredContent:
 //   na aba Code o modelo só lê o structuredContent (lição do Instagram).
@@ -9,8 +9,8 @@
 // manipulador}), que é o que o canal do dono pode executar, validado pelo MESMO schema zod. E o envoltório decide:
 // num leitor, a chamada vai inteira ao dono pelo canal e o resultado dele volta como veio; se o canal não responde, a
 // leitura é respondida localmente e o resto recusa com FRASE_DO_LEITOR, sem executar nada (nem criar pedido).
-// O contexto do pedido MCP (`ServerContext`) só servia para saber se o cliente mostra cartões (`clienteTemTela`); os
-// manipuladores agora recebem `Chamada` ({temTela, viaCanal}), igual para quem chamou direto e para quem veio pelo canal.
+// Os manipuladores recebem `Chamada` ({viaCanal, temFormulario, ...}), igual para quem chamou direto e para quem veio pelo
+// canal. 0.31.0: sem a tela, a `Chamada` não diz mais se o cliente mostra cartões.
 //
 // 0.7.3: este é o ponto único por onde passa toda ferramenta: a caixa-preta anota o NOME de cada uma do começo ao fim
 // (quem chamou direto, quem veio pelo canal e o leitor que espera o dono), sem tocar no resultado nem nos erros.
@@ -27,18 +27,41 @@ import {
   type ToolAnnotations,
   type ToolCallback,
 } from "@modelcontextprotocol/server";
-import { getUiCapability } from "@modelcontextprotocol/ext-apps/server";
 import { createHash } from "node:crypto";
 import type { RetornoDoFormulario } from "./canal.ts";
 import type { Pedidos } from "./confirmacao.ts";
 import { leituraLocal, tokenDoTurno } from "./config.ts";
 import { FRASE_DO_LEITOR, type Chamada, type Contexto } from "./contexto.ts";
-import { executarEscrita, FERRAMENTA_DO_CARTAO, FERRAMENTAS_COM_FORMULARIO, pedirNoFormulario, responderFormulario, URI_TELA, type Escrever } from "./escrita.ts";
+import { FERRAMENTAS_COM_FORMULARIO, pedirNoFormulario, responderFormulario, type Escrever } from "./escrita.ts";
 import { limpar } from "./segredos.ts";
 import { clientePedeTarefa, FERRAMENTAS_COM_TAREFA, respostaDeTarefaCriada, tarefaDaResposta } from "./tarefas.ts";
 
 /** Teto de caracteres do texto de cada resposta. */
 export const LIMITE_CARACTERES = 25_000;
+
+/**
+ * 0.31.0, ticket 03: o limite maior de leitura. O Claude Code (testado em 11/12 na 2.1.345) guarda num arquivo, em vez de
+ * entregar ao modelo, o resultado que passa de 50.000 caracteres; com esta marcação no `_meta` da ferramenta (no
+ * `tools/list`), ele aceita até o valor dela (o teto dele é 500.000; 200.000 para uma leitura não encher o contexto).
+ */
+export const MARCA_DO_LIMITE_DE_RESULTADO = "anthropic/maxResultSizeChars";
+export const LIMITE_DE_RESULTADO_NO_CLAUDE_CODE = 200_000;
+
+/**
+ * 0.31.0, ticket 03: as leituras que, pelos limites do código, podem passar de 50.000 caracteres (a conta, ferramenta por
+ * ferramenta, está em docs/decisoes.md, "Decisões delegadas no ticket 03 (0.31.0)"):
+ * - wa_ler_conversa: o teto de 25.000 (`caberNoTeto`) nunca corta uma mensagem, e uma mensagem só vai além de 50.000: o
+ *   texto guardado vai a 20.000 (40.000 no JSON, com aspas ou quebras de linha), a transcrição de um áudio de até 30 minutos,
+ *   e as reações, uma por pessoa, sem outro teto (num grupo de centenas de pessoas);
+ * - wa_sala_conversa: até 50 mensagens com o texto inteiro (até 20.000 cada), sem teto;
+ * - wa_jeito_conversa: até 200 mensagens de até 200 caracteres cada (perto de 90.000 no pior caso);
+ * - wa_leitor_conversa: até 50 mensagens, cada uma com nome, texto de até 200 e até 20 menções (passa de 100.000 no pior caso);
+ * - wa_atendente_memoria e wa_sala_memoria: o resumo (2.000) e os até 50 compromissos abertos, sem teto (cada um com a
+ *   citação de até 600 caracteres).
+ * As outras candidatas ficam no teto de 25.000 com itens pequenos e não passam de 50.000: wa_buscar, wa_listar_conversas,
+ * wa_memoria, wa_atendente_conversa, wa_meu_jeito, wa_exemplos_do_meu_jeito, wa_como_eu_respondi e wa_edicoes_dos_rascunhos.
+ */
+export const LEITURAS_LONGAS: ReadonlySet<string> = new Set(["wa_ler_conversa", "wa_sala_conversa", "wa_jeito_conversa", "wa_leitor_conversa", "wa_atendente_memoria", "wa_sala_memoria"]);
 
 export const ANOTACOES_LEITURA: ToolAnnotations = {
   readOnlyHint: true,
@@ -91,33 +114,9 @@ export function respostaJsonCompacta(dados: Record<string, unknown>): CallToolRe
   return { content: [{ type: "text", text: JSON.stringify(dados) }], structuredContent: dados };
 }
 
-/** Visibilidade de uma ferramenta para o app do Claude (MCP Apps): `["app"]` esconde do modelo. */
-export type Visibilidade = Array<"model" | "app">;
-
-/** As duas chaves do endereço do cartão: `_meta.ui.resourceUri` e a antiga `ui/resourceUri` (clientes mais velhos). */
-export function metaDaTela(visibilidade?: Visibilidade): Record<string, unknown> {
-  return { ui: { resourceUri: URI_TELA, ...(visibilidade ? { visibility: visibilidade } : {}) }, "ui/resourceUri": URI_TELA };
-}
-
-/** O app do Claude declarou MCP Apps? (clientes de 2025: capacidades da conexão; de 2026: no pedido.) */
-export function clienteTemTela(server: McpServer, mcp: ServerContext): boolean {
-  try {
-    return temTelaDe(server, mcp);
-  } catch {
-    return false;
-  }
-}
-
-function temTelaDe(server: McpServer, mcp: ServerContext): boolean {
-  const doPedido = (mcp.mcpReq.envelope as Record<string, unknown> | undefined)?.[CLIENT_CAPABILITIES_META_KEY];
-  const capacidades = (doPedido as ClientCapabilities | undefined) ?? server.server.getClientCapabilities();
-  const ui = getUiCapability(capacidades);
-  return ui !== undefined && (ui.mimeTypes === undefined || ui.mimeTypes.includes("text/html;profile=mcp-app"));
-}
-
 /**
- * 0.27.0: o app do Claude declarou formulário (elicitation, modo form)? Mesmas fontes do `clienteTemTela`. Um
- * `elicitation: {}` sem modos vale como formulário (a regra de antes dos modos, a mesma do SDK).
+ * 0.27.0: o app do Claude declarou formulário (elicitation, modo form)? Era de 2025: as capacidades da conexão; de 2026:
+ * as do pedido. Um `elicitation: {}` sem modos vale como formulário (a regra de antes dos modos, a mesma do SDK).
  */
 export function clienteTemFormulario(server: McpServer, mcp: ServerContext): boolean {
   try {
@@ -134,10 +133,11 @@ export function clienteTemFormulario(server: McpServer, mcp: ServerContext): boo
 type HandlerDaLista = (pedido: unknown, mcp: ServerContext) => Promise<{ tools: Array<{ name: string }> } & Record<string, unknown>>;
 
 /**
- * 0.28.1: num app que não oferece formulário, as 18 ações de FERRAMENTAS_COM_FORMULARIO não aparecem em `tools/list` (só
+ * 0.28.1: num app que não oferece formulário, as ações de FERRAMENTAS_COM_FORMULARIO não aparecem em `tools/list` (só
  * responderiam "Bloqueado"). Assim, na aba Code, que enxerga a cópia aberta pelo Claude Desktop (sem formulário) e a aberta
- * pelo Claude Code (com formulário), o Claude só vê as ações na cópia que consegue confirmar. O pareamento (cartão) e o resto
- * aparecem sempre. Chamar uma ação escondida continua respondendo "Bloqueado" (o `tools/call` não muda).
+ * pelo Claude Code (com formulário), o Claude só vê as ações na cópia que consegue confirmar. O resto aparece sempre (0.31.0:
+ * o pareamento entrou nas ações do formulário). Chamar uma ação escondida continua respondendo "Bloqueado" (o `tools/call`
+ * não muda).
  *
  * Onde filtra: no handler de `tools/list`, por pedido, com a mesma leitura de capacidades do `clienteTemFormulario` (era de
  * 2025: as do `initialize` da conexão; era de 2026: as que vêm em cada pedido, no envelope). Registrar as ferramentas
@@ -189,7 +189,6 @@ function registrar<Entrada extends StandardSchemaWithJSON>(
   definicao: DefinicaoFerramenta<Entrada>,
   annotations: ToolAnnotations,
   manipulador: Manipulador<Entrada>,
-  meta?: Record<string, unknown>,
   leitura = false,
   comDiagnostico = false,
 ): RegisteredTool {
@@ -215,11 +214,8 @@ function registrar<Entrada extends StandardSchemaWithJSON>(
       tarefa: (trabalho, opcoes) => respostaDeTarefaCriada(ctx.tarefas.criar({ chave, ferramenta: nome, ...opcoes, trabalho: () => trabalho().catch(respostaErro) })),
     });
   };
-  // 0.11.0: ferramenta cujo resultado o cliente desenha como cartão (anuncia `_meta.ui` e o modelo a vê; as `["app"]`
-  // são chamadas pelo próprio cartão). Cada resposta dela deixa um diagnóstico sem conteúdo na caixa-preta.
-  const ui = meta?.ui as { visibility?: Visibilidade } | undefined;
-  // 0.27.0: as 18 ações do formulário não anunciam o cartão, mas continuam deixando o diagnóstico (forma "formulario").
-  const deCartao = comDiagnostico || (ui !== undefined && !(ui.visibility?.length === 1 && ui.visibility[0] === "app"));
+  // 0.11.0: cada resposta de uma ação com confirmação deixa um diagnóstico sem conteúdo na caixa-preta (0.27.0: as formas
+  // "formulario" e "formulario_respondido"; 0.31.0: sem a tela, só as ações do formulário).
   // Registro do processo: cada sessão MCP registra de novo, com o mesmo comportamento (o manipulador não depende do server).
   if (ctx) ctx.ferramentas.set(nome, {
     leitura,
@@ -235,12 +231,11 @@ function registrar<Entrada extends StandardSchemaWithJSON>(
           return respostaErro(erro);
         }
         const r = await executarOuVirarTarefa(args, chamada);
-        if (deCartao) ctx.diagnosticoDoCartao({ ferramenta: nome, resultado: r, temTela: chamada.temTela, viaCanal: chamada.viaCanal, repassado: false, server: undefined });
+        if (comDiagnostico) ctx.diagnosticoDoCartao({ ferramenta: nome, resultado: r, viaCanal: chamada.viaCanal, repassado: false });
         return r;
       }),
   });
   const direto = async (args: StandardSchemaWithJSON.InferOutput<Entrada>, mcp: ServerContext): Promise<CallToolResult> => {
-    const temTela = clienteTemTela(server, mcp);
     // 0.27.0: a capacidade de formulário e a volta de um formulário são do cliente desta cópia (leitora ou dona).
     const temFormulario = clienteTemFormulario(server, mcp);
     const formulario = retornoDoFormulario(mcp);
@@ -251,12 +246,12 @@ function registrar<Entrada extends StandardSchemaWithJSON>(
       // Leitor: nunca cria pedido nem escreve enquanto houver dono. O dono executa e o resultado volta como veio.
       // Com a chave de teste `leituraLocal` (config.ts), a leitura roda NESTA cópia, com o código dela, em vez de ir ao
       // dono: serve para testar um servidor recém-construído contra os dados reais sem reinstalar.
-      const doDono = leitura && leituraLocal() ? undefined : await ctx.repassar(nome, args, temTela, { temFormulario, ...(formulario ? { formulario } : {}), ...(pedeTarefa ? { pedeTarefa } : {}) });
+      const doDono = leitura && leituraLocal() ? undefined : await ctx.repassar(nome, args, { temFormulario, ...(formulario ? { formulario } : {}), ...(pedeTarefa ? { pedeTarefa } : {}) });
       // 0.27.0, ticket 05: a tarefa vive no dono; esta cópia lembra dela para levar ao dono os tasks/get do seu app.
       const tarefaDoDono = tarefaDaResposta(doDono);
       if (tarefaDoDono) ctx.tarefas.lembrarRemota(tarefaDoDono);
       if (doDono) {
-        if (deCartao) ctx.diagnosticoDoCartao({ ferramenta: nome, resultado: doDono, temTela, viaCanal: false, repassado: true, server });
+        if (comDiagnostico) ctx.diagnosticoDoCartao({ ferramenta: nome, resultado: doDono, viaCanal: false, repassado: true });
         return doDono;
       }
       if (!leitura) return respostaErro(FRASE_DO_LEITOR);
@@ -265,15 +260,20 @@ function registrar<Entrada extends StandardSchemaWithJSON>(
     // herda o token do ambiente do Claude Code) só fala com o WhatsApp pela cópia dona, que sabe qual turno está rodando e o que ele
     // pode. Sozinha (canal mudo, ou sem dono), ela não sabe, então não executa nada: nem leitura, nem formulário.
     if (tokenDoTurno() !== undefined) return respostaErro(new Error(FRASE_DA_COPIA_DO_TURNO));
-    const r = await executarOuVirarTarefa(args, { temTela, viaCanal: false, temFormulario, ...(formulario ? { formulario } : {}), ...(pedeTarefa ? { pedeTarefa } : {}) });
-    if (deCartao && ctx) ctx.diagnosticoDoCartao({ ferramenta: nome, resultado: r, temTela, viaCanal: false, repassado: false, server });
+    const r = await executarOuVirarTarefa(args, { viaCanal: false, temFormulario, ...(formulario ? { formulario } : {}), ...(pedeTarefa ? { pedeTarefa } : {}) });
+    if (comDiagnostico && ctx) ctx.diagnosticoDoCartao({ ferramenta: nome, resultado: r, viaCanal: false, repassado: false });
     return r;
   };
   const envolvido = (args: StandardSchemaWithJSON.InferOutput<Entrada>, mcp: ServerContext): Promise<CallToolResult> =>
     ctx ? ctx.caixaPreta.acompanharFerramenta(nome, () => direto(args, mcp)) : direto(args, mcp);
   return server.registerTool<StandardSchemaWithJSON, Entrada>(
     nome,
-    { ...definicao, annotations: { title: definicao.title, ...annotations }, ...(meta ? { _meta: meta } : {}) },
+    {
+      ...definicao,
+      annotations: { title: definicao.title, ...annotations },
+      // 0.31.0, ticket 03: o limite maior de resultado do Claude Code, só nas leituras que podem passar de 50.000.
+      ...(leitura && LEITURAS_LONGAS.has(nome) ? { _meta: { [MARCA_DO_LIMITE_DE_RESULTADO]: LIMITE_DE_RESULTADO_NO_CLAUDE_CODE } } : {}),
+    },
     // O tipo condicional do SDK não se resolve com Entrada genérica; o formato é o mesmo.
     envolvido as ToolCallback<Entrada>,
   );
@@ -286,7 +286,7 @@ export function registrarLeitura<Entrada extends StandardSchemaWithJSON>(
   definicao: DefinicaoFerramenta<Entrada>,
   manipulador: Manipulador<Entrada>,
 ): RegisteredTool {
-  return registrar(server, nome, definicao, ANOTACOES_LEITURA, manipulador, undefined, true);
+  return registrar(server, nome, definicao, ANOTACOES_LEITURA, manipulador, true);
 }
 
 /** Escrita local que age direto, sem formulário (as listas do dono). Quem a usa grava a ação no registro. */
@@ -317,10 +317,9 @@ function hashDaChamada(nome: string, args: unknown): string {
  * Ferramenta que pede o "sim" do dono. O manipulador recebe `escrever(ferramenta, corpo, previa, enviar, edicao?, opcoes?)`:
  * ele cria o pedido e devolve o pedido de confirmação; NADA acontece antes do sim.
  *
- * 0.27.0: as 18 ações (FERRAMENTAS_COM_FORMULARIO) pedem o "sim" no formulário do app: um cliente que declara formulário
+ * 0.27.0: as ações de FERRAMENTAS_COM_FORMULARIO pedem o "sim" no formulário do app: um cliente que declara formulário
  * recebe o formulário, e a volta dele (com `requestState`) vai direto ao pedido, sem rodar a ferramenta de novo; um
- * cliente sem formulário recebe "Bloqueado". Elas não anunciam o cartão. Só o pareamento (FERRAMENTA_DO_CARTAO) continua
- * no cartão (`_meta.ui.resourceUri`), porque mostra o QR.
+ * cliente sem formulário recebe "Bloqueado". 0.31.0, ticket 01: o pareamento também (o cartão saiu do produto).
  */
 export function registrarEscrita<Entrada extends StandardSchemaWithJSON>(
   server: McpServer,
@@ -330,62 +329,32 @@ export function registrarEscrita<Entrada extends StandardSchemaWithJSON>(
   definicao: DefinicaoFerramenta<Entrada>,
   manipulador: (args: StandardSchemaWithJSON.InferOutput<Entrada>, chamada: Chamada, escrever: Escrever) => Promise<CallToolResult>,
 ): RegisteredTool {
-  const deCartao = nome === FERRAMENTA_DO_CARTAO;
-  // Toda ação nova que pede o "sim" entra na lista do formulário (ou é o pareamento): nada fica num caminho esquecido.
-  if (!deCartao && !FERRAMENTAS_COM_FORMULARIO.has(nome)) throw new Error(`Ferramenta ${nome} pede confirmação e não está em FERRAMENTAS_COM_FORMULARIO.`);
+  // Toda ação nova que pede o "sim" entra na lista do formulário: nada fica num caminho esquecido.
+  if (!FERRAMENTAS_COM_FORMULARIO.has(nome)) throw new Error(`Ferramenta ${nome} pede confirmação e não está em FERRAMENTAS_COM_FORMULARIO.`);
   return registrar(
     server,
     nome,
     definicao,
     anotacoesEscrita(tipo),
     (args, chamada) => {
-      const hash = deCartao ? undefined : { argumentos: hashDaChamada(nome, args) };
+      const hash = { argumentos: hashDaChamada(nome, args) };
       // Revisão 06, M1: chamada de um turno do robô (o token vem pelo canal; na cópia do turno, também no ambiente) nunca
       // abre nem responde formulário, mesmo que o cliente do turno (o `claude -p`) declare formulário: só o dono, no app,
       // responde. O wa_modo_do_grupo do turno principal não passa pelo formulário (age direto no manipulador).
       const doTurno = chamada.tokenDoTurno !== undefined || tokenDoTurno() !== undefined;
-      if (hash && chamada.formulario?.estado !== undefined) {
+      if (chamada.formulario?.estado !== undefined) {
         if (doTurno) return Promise.resolve(respostaErro(new Error(RESPOSTA_DO_FORMULARIO_PELO_TURNO)));
         return responderFormulario(pedidos, nome, hash, chamada.formulario);
       }
       // Pedido criado pelo canal: o registro de ações diz `via: "canal"` (nunca o texto).
       const comVia = (opcoes: Parameters<Escrever>[5]) => (chamada.viaCanal ? { ...opcoes, registro: { ...opcoes?.registro, via: "canal" } } : opcoes);
       const escrever: Escrever = async (ferramenta, corpo, previa, enviar, edicao, opcoes) =>
-        hash
-          ? pedirNoFormulario(pedidos, chamada.temFormulario && !doTurno ? hash : undefined, ferramenta, corpo, previa, enviar, edicao, comVia(opcoes))
-          : executarEscrita(pedidos, () => chamada.temTela, ferramenta, corpo, previa, enviar, comVia(opcoes));
+        pedirNoFormulario(pedidos, chamada.temFormulario && !doTurno ? hash : undefined, ferramenta, corpo, previa, enviar, edicao, comVia(opcoes));
       return manipulador(args, chamada, escrever);
     },
-    deCartao ? metaDaTela() : undefined,
     false,
     true,
   );
-}
-
-/** Ferramenta que apoia a confirmação do pareamento (confirmar, cancelar, estado): não abre prévia. Com visibilidade, aponta para o cartão. */
-export function registrarApoioDeConfirmacao<Entrada extends StandardSchemaWithJSON>(
-  server: McpServer,
-  nome: string,
-  anotacoes: ToolAnnotations,
-  visibilidade: Visibilidade | undefined,
-  definicao: DefinicaoFerramenta<Entrada>,
-  manipulador: Manipulador<Entrada>,
-): RegisteredTool {
-  return registrar(server, nome, definicao, anotacoes, manipulador, visibilidade ? metaDaTela(visibilidade) : undefined);
-}
-
-/**
- * Ferramenta que o modelo vê e cujo resultado desenha o cartão (`_meta.ui.resourceUri`, sem restringir a visibilidade):
- * wa_confirmar (no pareamento, o cartão com o QR) e wa_qr. Não abre prévia.
- */
-export function registrarComCartao<Entrada extends StandardSchemaWithJSON>(
-  server: McpServer,
-  nome: string,
-  anotacoes: ToolAnnotations,
-  definicao: DefinicaoFerramenta<Entrada>,
-  manipulador: Manipulador<Entrada>,
-): RegisteredTool {
-  return registrar(server, nome, definicao, anotacoes, manipulador, metaDaTela());
 }
 
 /**

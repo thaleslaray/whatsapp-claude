@@ -164,7 +164,7 @@ const abertos = async () => (await banco()).atendenteDoRobo().rascunhos;
 
 /** Chama uma ferramenta como a cópia leitora de um turno a chama: pelo canal, com o token do turno (ou sem, como o dono no Desktop). */
 const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) =>
-  m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
+  m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
 
 /** Roda um turno principal parado e entrega o token dele a `fn`; depois libera o turno e espera ele acabar. */
 async function comTurno<T>(pedido: Partial<PedidoDeTurno> & { tipo: PedidoDeTurno["tipo"] }, fn: (token: string) => Promise<T>): Promise<T> {

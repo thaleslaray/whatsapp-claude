@@ -106,10 +106,8 @@ export function ePedidoDaListaDeRascunhos(texto: string): boolean {
 const TAMANHO_DO_COMECO_NA_LISTA = 40;
 
 /** O rascunho que o robô propôs a pedido do dono: para quem vai e o texto exato que o "1" envia. */
-export function textoDaProposta(nome: string, texto: string, veioDe?: string): string {
-  // 0.25.0: com o porteiro aceso no turno, o dono vê que a ideia pode ter vindo de conteúdo de fora.
-  const origem = veioDe ? `veio de: conteúdo de fora (${veioDe})\n` : "";
-  return `*Rascunho para ${nome}*\n(proposto por mim, a seu pedido; nada foi enviado ainda)\n${origem}\nProposta:\n${texto}\n\n${FRASE_DO_RODAPE_DA_PROPOSTA}`;
+export function textoDaProposta(nome: string, texto: string): string {
+  return `*Rascunho para ${nome}*\n(proposto por mim, a seu pedido; nada foi enviado ainda)\n\nProposta:\n${texto}\n\n${FRASE_DO_RODAPE_DA_PROPOSTA}`;
 }
 
 export const CAMPOS_DA_FICHA = ["dono", "vende", "apresentacao", "perguntas", "passar_ao_dono", "nunca_dizer", "tom"] as const;
@@ -1062,7 +1060,7 @@ export class Atendente {
   }
 
   /**
-   * O dono escreveu na conversa dele com ele mesmo: é resposta a um rascunho? Devolve true se tratou (o porteiro não vai ao
+   * O dono escreveu na conversa dele com ele mesmo: é resposta a um rascunho? Devolve true se tratou (a mensagem não vai ao
    * modelo). "1" envia, "2" descarta, outro texto vira pedido de mudança. Com citação, vale o rascunho citado; sem citação, o
    * último aberto. Nunca lança.
    * 0.25.1, ticket 05 (substitui aqui a M3): "1" e "2" sem citação valem para o rascunho que é a última mensagem do robô na conversa
@@ -1101,7 +1099,7 @@ export class Atendente {
         }
       } else {
         // 0.25.1, ticket 05: a última mensagem do robô decide. É um rascunho aberto: o "1"/"2" vale para ele, mesmo com outros abertos.
-        // É uma fala do robô (uma pergunta, a do porteiro): o "1"/"2" é resposta ao robô (0.24.0), e o rascunho segue aberto.
+        // É uma fala do robô (uma pergunta): o "1"/"2" é resposta ao robô (0.24.0), e o rascunho segue aberto.
         const ultima = resposta !== undefined ? this.#d.ultimaDoRobo?.() : undefined;
         const daUltima = ultima?.rascunho ? abertos.find((r) => ultima.ids.some((id) => r.mostrado_ids.includes(id))) : undefined;
         if (ultima && !ultima.rascunho) return false;
@@ -1282,14 +1280,14 @@ export class Atendente {
    * mostrado ao dono na conversa dele com ele mesmo (`mostrar`) e só então o rascunho fica aberto; só sai com o "1" dele (`aprovar`).
    * Nunca envia nada. Lança com a frase se não puder (demais rascunhos abertos, não entregue ao dono).
    */
-  async propor(o: { chave: string; grupo: boolean; nome: string; texto: string; veioDe?: string; mostrar: (texto: string) => Promise<{ ids: string[] }> }): Promise<{ id: string }> {
+  async propor(o: { chave: string; grupo: boolean; nome: string; texto: string; mostrar: (texto: string) => Promise<{ ids: string[] }> }): Promise<{ id: string }> {
     const banco = await this.#d.banco();
     const agora = this.#d.agora();
     const abertas = banco.atendenteDoRobo().rascunhos.filter((r) => r.proposta && agora - r.criado_em < VALIDADE_DO_RASCUNHO_MS);
     if (abertas.length >= MAXIMO_DE_PROPOSTAS_ABERTAS) throw new Error(`Já há ${abertas.length} rascunhos de mensagens propostas esperando o dono. Nada foi criado; espere ele responder aos que estão abertos.`);
     let ids: string[];
     try {
-      ({ ids } = await o.mostrar(textoDaProposta(o.nome, o.texto, o.veioDe) + linhaDosEsquecidos(banco, agora)));
+      ({ ids } = await o.mostrar(textoDaProposta(o.nome, o.texto) + linhaDosEsquecidos(banco, agora)));
     } catch (erro) {
       this.#d.registrar({ evento: "atendente_rascunho", resultado: "nao_entregue", conversa: banco.idPublico(o.chave), origem: "proposta" });
       throw new Error(`Não consegui mostrar o rascunho ao dono (${erro instanceof Error ? erro.message : "erro desconhecido"}). Nada foi criado nem enviado.`);

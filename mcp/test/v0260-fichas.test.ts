@@ -418,7 +418,7 @@ async function esperar(cond: () => boolean, ms = 4_000): Promise<void> {
   }
 }
 const chamarFerramenta = (nome: string, args: Record<string, unknown>, token?: string) =>
-  m!.ctx.ferramentas.get(nome)!.executar(args, { temTela: false, viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
+  m!.ctx.ferramentas.get(nome)!.executar(args, { viaCanal: true, ...(token ? { tokenDoTurno: token } : {}) });
 
 /** O relógio do servidor: segunda às 11h desta semana (a atualização semanal já começou). As mensagens são relativas a ele. */
 const AGORA_G = semanaDe(Date.now()).ancora + 3_600_000;

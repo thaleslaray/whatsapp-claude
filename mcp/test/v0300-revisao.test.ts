@@ -171,7 +171,9 @@ describe("textos da 0.30.0", () => {
     // 0.30.1: a versão seguiu (Baileys 7.2.0) e o robô não mudou: o título fica "O robô (0.30.0)". Aqui fica que a versão é a
     // mesma nos dois lugares e não é menor que a 0.30.0 (a versão exata é conferida em manifest.test.ts).
     assert.equal(VERSAO_SERVIDOR, manifesto.version);
-    assert.ok(/^0\.30\.\d+$/.test(manifesto.version), manifesto.version);
+    // 0.31.0, ticket 04: "não menor que a 0.30.0" (antes a conta aceitava só 0.30.x).
+    const [maior, menor] = manifesto.version.split(".").map(Number) as [number, number];
+    assert.ok(/^\d+\.\d+\.\d+$/.test(manifesto.version) && (maior > 0 || menor >= 30), manifesto.version);
     assert.ok(manifesto.long_description.includes("**O robô (0.30.0)**"));
     assert.match(manifesto.long_description, /para você/i);
     assert.match(manifesto.long_description, /papel/);

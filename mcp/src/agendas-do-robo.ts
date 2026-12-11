@@ -4,7 +4,7 @@
 //
 // O relógio interno (RelogioDeAgendas) só existe na cópia DONA e só trabalha com o robô ligado e o WhatsApp conectado:
 // - verifica a cada minuto; cada agenda roda na hora certa no fuso dela, como um turno do robô (tipo "agenda") que NÃO
-//   passa pelo porteiro (não conta no freio);
+//   passa pela entrada da conversa (não conta no freio);
 // - Mac acabou de acordar (ou o servidor acabou de abrir): espera 90 s antes de olhar; horário perdido por mais de 1 h é
 //   pulado e anotado; nunca duas execuções da mesma agenda ao mesmo tempo;
 // - agenda de uma vez roda e se desliga (perdida por mais de 1 h: pula, anota e se desliga);
@@ -61,7 +61,7 @@ export interface Agenda {
 export interface GuardaDeAusencia {
   /** "não pergunte mais": a guarda fica desligada até o dono religar. */
   desligada?: boolean;
-  /** A última mensagem do dono que o porteiro aceitou (ms). */
+  /** A última mensagem do dono que a entrada da conversa aceitou (ms). */
   ultimo_sinal_em?: number;
   /** A última vez que uma agenda MANDOU resultado (ms): agenda quieta não conta. */
   ultimo_resultado_em?: number;

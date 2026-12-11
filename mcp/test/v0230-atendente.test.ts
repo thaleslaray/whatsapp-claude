@@ -321,10 +321,10 @@ describe("J5: o que nunca dispara o atendente", () => {
     assert.ok(recusasDoAtendente().includes("sem_ficha"));
   });
 
-  it("o dono escrevendo na conversa dele com ele mesmo continua só no porteiro (outra pessoa não dispara o robô de conversa)", async () => {
+  it("o dono escrevendo na conversa dele com ele mesmo continua só na entrada da conversa (outra pessoa não dispara o robô de conversa)", async () => {
     await cenario();
     await chegar(lead("MODO:ok oi", "O1"));
-    // Só o atendente rodou (um turno, do lead); o porteiro recusou a mensagem de outra pessoa.
+    // Só o atendente rodou (um turno, do lead); a entrada da conversa recusou a mensagem de outra pessoa.
     assert.equal(turnosVistos().length, 1);
     assert.ok(registro().some((l) => l.evento === "robo_recusa" && l.motivo === "nao_e_a_conversa_comigo_mesmo"));
   });

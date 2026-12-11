@@ -185,9 +185,11 @@ export function converterMensagem(msg: WAMessage, opcoes: { ts: number; grupo: b
     tipo = "contato";
     // Só o nome do cartão: o vCard (com números) não é guardado.
     texto = c.contactMessage?.displayName ?? c.contactsArrayMessage?.displayName ?? undefined;
-  } else if (c.pollCreationMessage || c.pollCreationMessageV2 || c.pollCreationMessageV3) {
+  } else if (c.pollCreationMessage || c.pollCreationMessageV2 || c.pollCreationMessageV3 || c.pollCreationMessageV5 || c.pollCreationMessageV6) {
+    // 0.31.0, ticket 05: a V6 (enquete com data de término ou votantes ocultos), que a Baileys 7.2.1 passou a tratar como
+    // as outras, e a V5, que ela já tratava. Os votos chegam do mesmo jeito (pollUpdateMessage com a chave da enquete).
     tipo = "enquete";
-    const p = c.pollCreationMessage ?? c.pollCreationMessageV2 ?? c.pollCreationMessageV3;
+    const p = c.pollCreationMessage ?? c.pollCreationMessageV2 ?? c.pollCreationMessageV3 ?? c.pollCreationMessageV5 ?? c.pollCreationMessageV6;
     texto = p?.name ?? undefined;
     // 0.21.0: as opções e o segredo da enquete (sem ele os votos não abrem). O segredo fica só na linha cifrada.
     const opcoes = (p?.options ?? []).map((o) => (o.optionName ?? "").slice(0, 100)).filter((o) => o !== "").slice(0, 12);

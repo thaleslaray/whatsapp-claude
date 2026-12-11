@@ -1,1 +1,1 @@
-export const VERSAO_SERVIDOR = "0.30.3";
+export const VERSAO_SERVIDOR = "0.31.0";

@@ -12,6 +12,13 @@ import { registrarEscrita, registrarEscritaDireta, respostaJson } from "../respo
 
 export const ROBO_DESLIGADO_FRASE = "O robô está desligado. Nada foi enviado.";
 
+/**
+ * 0.30.4: o risco do acesso total, dito uma vez no formulário de ligar. Nada trava o robô depois de ler conteúdo de fora; mensagem para
+ * outra pessoa continua só como rascunho, com o "1" do dono.
+ */
+export const RISCO_DO_ACESSO_TOTAL =
+  "RISCO: o robô não trava depois de ler algo escrito por outra pessoa (a resposta do leitor do seu WhatsApp, uma página da web, um e-mail ou outro conector) e age sem perguntar. Um texto de fora com uma ordem escondida pode levar o robô a agir sem perguntar a você. Mensagem para outra pessoa continua só como rascunho, que vai com o seu \"1\".";
+
 export function registrarRobo(server: McpServer, ctx: Contexto): void {
   registrarEscrita(
     server,
@@ -21,7 +28,7 @@ export function registrarRobo(server: McpServer, ctx: Contexto): void {
     {
       title: "Ligar ou desligar o robô do WhatsApp",
       description:
-        "Liga ou desliga o robô, que atende o dono quando ele escreve na conversa dele com ele mesmo (e roda as agendas e os avisos dele). Ligado, o robô tem ACESSO TOTAL ao computador (comandos, arquivos, web, skills e conectores do dono, sem pedir permissão) na pasta do robô, com uma trava: depois de ler conteúdo de fora (leitor, web, conector), o porteiro barra as ações sem volta até o \"sim\" do dono; o formulário de ligar diz isso com todas as letras. " +
+        "Liga ou desliga o robô, que atende o dono quando ele escreve na conversa dele com ele mesmo (e roda as agendas e os avisos dele). Ligado, o robô tem ACESSO TOTAL ao computador (comandos, arquivos, web, skills e conectores do dono, sem pedir permissão) na pasta do robô, sem trava depois de ler conteúdo de fora (leitor, web, conector): ele age sem perguntar, e o formulário de ligar diz isso e o risco com todas as letras. " +
         "LIGAR pede o sim do dono no formulário do app e só vale com ele (o resultado só volta depois da resposta dele; não chame de novo); DESLIGAR age na hora, sem formulário. O robô começa desligado. " +
         "`ligar` diz o que fazer; sem ele, o formulário oferece o contrário do estado atual. O robô só fala com quem o dono liberou: além do dono, o atendente (wa_atender), cujo rascunho só vai à pessoa com o \"1\" do dono (ou direto, nas conversas que o dono pôs em automático), a sala de pedidos (wa_sala), que responde no próprio grupo a quem o dono autorizou e chamou o robô, e o leitor de grupos, que tira tarefas dos grupos lidos e só responde no grupo com o \"1\" do dono num rascunho. " +
         'Exemplos: "liga o robô do WhatsApp", "desliga o robô".',
@@ -57,13 +64,14 @@ export function registrarRobo(server: McpServer, ctx: Contexto): void {
         tipo: "robo",
         titulo: "Ligar o robô do WhatsApp",
         alvo: "este computador",
+        // 0.31.0, ticket 03: ficam o ACESSO TOTAL, o RISCO, o "sem limite de tempo" com o jeito de interromper e o uso da
+        // assinatura do dono. Saíram o leitor separado, onde o robô responde a outras pessoas (o automático e a sala pedem o
+        // formulário deles), o tempo das agendas e a nota da 0.24.0: explicam o mecanismo, não mudam a decisão.
         detalhes: [
-          "ACESSO TOTAL: depois de ligado, o robô tem acesso total a este computador, como o Claude Code que você usa nele. Ele roda comandos, lê e muda arquivos, usa a web, as suas skills, as suas regras pessoais e os seus conectores (e-mail, redes, o que estiver configurado), SEM pedir permissão, na pasta do robô (campo da extensão; vazio, a sua pasta de usuário). Só você o dispara: o que você escrever na conversa com você mesmo (e só nela) e as agendas que você criou. O que ele fizer, ele faz de verdade, e pode ler e-mail ou páginas da web que tragam texto de terceiros. Quem ligava o robô antes da 0.24.0 precisa ligar de novo por aqui.",
-          "PORTEIRO: depois de ler algo escrito por outra pessoa (a resposta do leitor do seu WhatsApp, uma página da web, um e-mail ou outro conector), o robô não envia, publica nem apaga nada, não roda comando que não seja de leitura, não mexe nas regras, no contexto e nas decisões da pasta do robô, não escreve fora dela e não abre link com dados sem o seu \"1\" ou \"sim\": ele pergunta antes. Nas agendas, o que ele ia fazer vira um recado para você. Num pedido em que ele não leu nada de fora, essa trava não age.",
-          "O que o robô faz no computador vem de uma conversa com você: o texto passa pelo Claude Code local, pela sua assinatura. A resposta volta ali, sem formulário.",
-          "As mensagens do seu WhatsApp ele não lê direto: quando precisa saber algo, pergunta a um leitor separado, só de leitura, e recebe a resposta em texto. Para mandar mensagem a outra pessoa, o robô propõe um rascunho para você, que só vai com o seu \"1\".",
-          "O robô só responde a outras pessoas onde você liberou: mensagem de grupo ou de uma conversa que você não marcou não o dispara. Uma liberação é o atendente (wa_atender, com ficha): numa conversa individual que você marcar, a mensagem da pessoa gera um rascunho para você, e ele só vai à pessoa com o seu \"1\" (em modo automático, que você liga com outro formulário, responde direto quando tem certeza). A outra liberação é a sala de pedidos (wa_sala): num grupo que você transformar em sala, só a pessoa que você autorizou e que chamar o robô (\"Claude,\" ou a menção ao seu número) recebe uma resposta, no próprio grupo, e o robô ali enxerga só aquele grupo. Nos outros grupos que você escolheu para leitura, o robô lê as mensagens novas a cada 15 minutos, guarda nos compromissos o que pedem a você e, quando cabe, manda um rascunho de resposta para você (conta no limite de avisos do dia, respeita as horas de silêncio): só vai ao grupo com o seu \"1\".",
-          "Conversa com você mesmo: sem limite de tempo (só \"pare\", desligar o robô ou fechar o Claude Desktop interrompem), com um aviso de andamento a cada 5 minutos. Agendas: até 30 minutos, sem aviso de andamento. Um turno por vez. Mensagens escritas antes de ligar não contam.",
+          "ACESSO TOTAL: depois de ligado, o robô tem acesso total a este computador, como o Claude Code que você usa nele. Ele roda comandos, lê e muda arquivos, usa a web, as suas skills, as suas regras pessoais e os seus conectores (e-mail, redes, o que estiver configurado), SEM pedir permissão, na pasta do robô (campo da extensão; vazio, a sua pasta de usuário). Só você o dispara: o que você escrever na conversa com você mesmo (e só nela) e as agendas que você criou. O que ele fizer, ele faz de verdade, e pode ler e-mail ou páginas da web que tragam texto de terceiros.",
+          RISCO_DO_ACESSO_TOTAL,
+          'Cada pedido seu na conversa com você mesmo roda sem limite de tempo: só "pare", desligar o robô ou fechar o Claude Desktop interrompem.',
+          "Ele usa o Claude Code deste computador, pela sua assinatura.",
         ],
         botao: "Ligar robô",
       };

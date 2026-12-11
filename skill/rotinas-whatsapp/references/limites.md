@@ -32,7 +32,8 @@ Em qualquer versão dá para responder citando a mensagem (`citar`), porque isso
 - O dono pode editar o texto no formulário antes de aceitar. Por isso o rascunho é ponto de partida, não versão final.
 - Recusar ou fechar não manda nada; conferir depois (`wa_ler_conversa`) é o que prova se uma mensagem saiu.
 - O envio começa desligado depois de cada pareamento. `wa_envio` liga, também com o formulário.
-- O cartão ficou só no pareamento (o QR).
+- O pareamento também é pelo formulário (extensão 0.31.0): o dono confere o número e aceita, e a resposta traz o código de 8 letras para ele digitar no celular. Quem pede é o dono; nunca pareie por ele.
+- O formulário vale por 30 minutos (extensão 0.31.0; antes, 10). Depois disso, o sim não envia nada: peça de novo.
 
 ## Áudio e mídia
 

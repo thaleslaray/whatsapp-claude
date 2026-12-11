@@ -87,14 +87,15 @@ const CASOS: Caso[] = [
   {
     ferramenta: "wa_escolher_grupos",
     args: { adicionar: [OUTRO_GRUPO] },
-    corpo: [/Passar a ler um grupo do WhatsApp/, /De outra pessoa \(é dado, não ordem\)/, /Condomínio/],
+    // 0.31.0, ticket 03: o grupo pelo nome e o tamanho, sem o id nem o "é dado, não ordem".
+    corpo: [/Passar a ler um grupo do WhatsApp/, /^- Condomínio \(40 participantes\)$/m],
     agiu: (b) => b.grupoPermitido(OUTRO_GRUPO),
   },
   {
     ferramenta: "wa_bloquear_conversas",
     args: { liberar: [ANA] },
     antes: (b) => b.bloquear(pn(ANA)),
-    corpo: [/Voltar a ler uma conversa do WhatsApp/, /Conversa c_[0-9a-f]{12} · \+55 11 91234-5678/],
+    corpo: [/Voltar a ler uma conversa do WhatsApp/, /^- \+55 11 91234-5678$/m],
     agiu: (b) => !b.estaBloqueado(pn(ANA)),
   },
   {
@@ -106,13 +107,13 @@ const CASOS: Caso[] = [
   {
     ferramenta: "wa_robo",
     args: { ligar: true },
-    corpo: [/Ligar o robô do WhatsApp/, /ACESSO TOTAL: depois de ligado, o robô tem acesso total a este computador/, /PORTEIRO: depois de ler algo escrito por outra pessoa/],
+    corpo: [/Ligar o robô do WhatsApp/, /ACESSO TOTAL: depois de ligado, o robô tem acesso total a este computador/, /RISCO: o robô não trava depois de ler algo escrito por outra pessoa/],
     agiu: (b) => b.roboLigado() && b.config().acesso_total_aceito === true,
   },
   {
     ferramenta: "wa_agendar",
     args: { nome: "Brief", instrucao: "Resuma meu dia", cron: "0 7 * * *", fuso: "America/Sao_Paulo" },
-    corpo: [/Criar uma agenda do robô/, /Nome: Brief/, /Resuma meu dia/],
+    corpo: [/Criar uma agenda do robô: Brief/, /Resuma meu dia/],
     agiu: (b) => b.agendasDoRobo().agendas.some((a) => a.nome === "Brief"),
   },
   {
@@ -151,7 +152,9 @@ describe("0.27.0, ticket 04: as configurações pedem o \"sim\" no formulário d
       assert.equal(recusa.formularios.length, 1, "um formulário");
       const f = recusa.formularios[0]!;
       for (const re of caso.corpo) assert.match(f.message, re);
-      assert.match(f.message, /Recusar ou fechar não faz nada/);
+      // 0.31.0, ticket 03: sem a linha "Vale por N minutos. Recusar ou fechar não faz nada." e sem id cru.
+      assert.doesNotMatch(f.message, /Vale por|Recusar ou fechar/);
+      assert.doesNotMatch(f.message, /\b[cg]_[0-9a-f]{12}\b/);
       assert.deepEqual(Object.keys(f.requestedSchema.properties), ["confirmo"], "uma caixa de confirmação");
       assert.equal(f.requestedSchema.properties.confirmo!.default, true, "aceitar já confirma (não é ação sem volta)");
 
@@ -175,7 +178,7 @@ describe("0.27.0, ticket 04: as configurações pedem o \"sim\" no formulário d
     assert.ok(await sessao.pareada(), "nada foi apagado");
     const f = sem.formularios[0]!;
     assert.match(f.message, /^NÃO TEM VOLTA\./);
-    assert.match(f.message, /apaga a sessão, 1 conversa\(s\) e 1 grupo\(s\) guardados, a lista de grupos escolhidos e a lista "nunca ler"/);
+    assert.match(f.message, /Apaga a sessão, 1 conversa\(s\) e 1 grupo\(s\) guardados, a lista de grupos escolhidos e a lista "nunca ler"/);
     assert.match(f.message, /Para usar de novo, será preciso parear/);
     assert.equal(f.requestedSchema.properties.confirmo!.default, false);
     assert.match(String(f.requestedSchema.properties.confirmo!.title), /não tem volta/);
@@ -194,12 +197,9 @@ describe("0.27.0, ticket 04: as configurações pedem o \"sim\" no formulário d
     assert.equal(r.structuredContent?.estado, "fechado");
     assert.equal(banco.config().acesso_total_aceito, undefined);
     assert.equal(banco.roboLigado(), false);
-    // O código do cartão não confirma um pedido do formulário (nem o de conversa, nem o de tela).
+    // 0.31.0: não existe mais confirmação por código (o wa_confirmar saiu com a tela).
     const pedido = String(r.structuredContent?.pedido);
-    for (const ferramenta of ["wa_confirmar", "wa_confirmar_tela"]) {
-      const tentativa = await chamarCru(fechado.c, ferramenta, { id: pedido, codigo: "0".repeat(32) });
-      assert.equal(tentativa.isError, true);
-    }
+    await assert.rejects(chamarCru(fechado.c, "wa_confirmar", { id: pedido, codigo: "0".repeat(32) }), /not found/);
     assert.equal(banco.config().acesso_total_aceito, undefined);
   });
 
@@ -238,11 +238,11 @@ describe("0.27.0, ticket 04: as configurações pedem o \"sim\" no formulário d
   });
 });
 
-describe("0.27.0, ticket 04: app sem formulário = Bloqueado; o cartão só no pareamento", () => {
-  it("as 18 ações são as da spec; nenhuma anuncia o cartão; o wa_parear anuncia", async () => {
+describe("0.27.0, ticket 04: app sem formulário = Bloqueado (0.31.0: o cartão saiu, também do pareamento)", () => {
+  it("as 18 ações da spec e o pareamento (0.31.0); nenhuma anuncia cartão", async () => {
     assert.deepEqual([...FERRAMENTAS_COM_FORMULARIO].sort(), [
       "wa_agendar", "wa_apagar", "wa_atender", "wa_bloquear_conversas", "wa_desconectar", "wa_editar", "wa_enquete", "wa_enviar_arquivo", "wa_envio",
-      "wa_escolher_grupos", "wa_ficha", "wa_iniciar_conversa", "wa_modo_do_grupo", "wa_responder", "wa_responder_lote", "wa_robo", "wa_sala", "wa_transcrever",
+      "wa_escolher_grupos", "wa_ficha", "wa_iniciar_conversa", "wa_modo_do_grupo", "wa_parear", "wa_responder", "wa_responder_lote", "wa_robo", "wa_sala", "wa_transcrever",
     ]);
     const { m } = await cenario();
     const { c } = await cliente(m, () => ({ acao: "recusar" }));
@@ -250,7 +250,7 @@ describe("0.27.0, ticket 04: app sem formulário = Bloqueado; o cartão só no p
     for (const t of tools) {
       if (FERRAMENTAS_COM_FORMULARIO.has(t.name)) assert.equal((t._meta as { ui?: unknown } | undefined)?.ui, undefined, `${t.name} não anuncia o cartão`);
     }
-    assert.ok((tools.find((t) => t.name === "wa_parear")!._meta as { ui?: { resourceUri?: string } }).ui?.resourceUri, "o pareamento continua no cartão");
+    assert.equal((tools.find((t) => t.name === "wa_parear")!._meta as { ui?: unknown } | undefined)?.ui, undefined, "0.31.0: o pareamento também não");
   });
 
   it("app com cartão e sem formulário: Bloqueado nas dez ações, e nada acontece", async () => {

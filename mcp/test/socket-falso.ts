@@ -209,14 +209,36 @@ export class SocketFalso {
   }
 }
 
+/**
+ * 0.31.0: o próximo pareamento por código, no socket falso. Com `proximo` preenchido, o PRÓXIMO socket criado (o do sim
+ * do wa_parear) responde ao pedido do código com ele (guardando o número pedido em `pedidos`) e manda um QR logo depois de
+ * nascer, que é o sinal da Baileys para pedir o código. Vale uma vez: o socket da reconexão depois do pareamento não manda
+ * QR (com sessão guardada, um QR pararia a conexão).
+ */
+export interface PareamentoFalso {
+  proximo: string | undefined;
+  pedidos: string[];
+}
+
 /** Fábrica que guarda cada socket criado. */
-export function fabricaFalsa(): { criar: CriarSocket; sockets: SocketFalso[]; ultimo(): SocketFalso } {
+export function fabricaFalsa(): { criar: CriarSocket; sockets: SocketFalso[]; ultimo(): SocketFalso; pareamento: PareamentoFalso } {
   const sockets: SocketFalso[] = [];
+  const pareamento: PareamentoFalso = { proximo: undefined, pedidos: [] };
   return {
     sockets,
+    pareamento,
     criar: (config) => {
       const s = new SocketFalso(config);
       sockets.push(s);
+      const codigo = pareamento.proximo;
+      if (codigo !== undefined) {
+        pareamento.proximo = undefined;
+        (s as SocketFalso & { requestPairingCode?: (n: string) => Promise<string> }).requestPairingCode = async (n: string) => {
+          pareamento.pedidos.push(n);
+          return codigo;
+        };
+        setImmediate(() => s.qr());
+      }
       return s as unknown as SocketWa;
     },
     ultimo() {

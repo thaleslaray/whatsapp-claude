@@ -179,7 +179,7 @@ describe("0.18.0: wa_enviar_arquivo com `figurinha`", () => {
     const { s, c, m } = await cenario();
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: arquivo(m, "f.webp", PARADA) });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.match(formularioDe(previa).message, /\nTipo: imagem/);
+    assert.match(formularioDe(previa).message, /^Enviar imagem no WhatsApp\n/); // 0.31.0: o tipo no título
     const r = await clicar(c, previa, "");
     assert.equal(r.isError, undefined, textoDe(r));
     const conteudo = envios(s)[0]!.args[1] as Obj;
@@ -193,10 +193,10 @@ describe("0.18.0: wa_enviar_arquivo com `figurinha`", () => {
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: caminho, figurinha: true });
     assert.equal(previa.isError, undefined, textoDe(previa));
     const f = formularioDe(previa);
-    assert.match(f.message, /\nTipo: figurinha \(/);
+    // 0.31.0, ticket 03: o tipo no título e o arquivo numa linha (caminho real e tamanho).
+    assert.match(f.message, /^Enviar figurinha no WhatsApp\n/);
     assert.doesNotMatch(f.message, /animada/);
-    assert.match(f.message, /\nTamanho: [^\n]*bytes/);
-    assert.match(f.message, /\nCaminho: [^\n]*gato\.webp\n/);
+    assert.match(f.message, /\nArquivo: [^\n]*gato\.webp \([^)\n]+\)\n/);
     assert.deepEqual(Object.keys(f.requestedSchema.properties), ["confirmo"], "figurinha não tem legenda: nada de campo editável");
     assert.equal(f.requestedSchema.properties.confirmo!.default, true, "aceitar já confirma");
     assert.equal(envios(s).length, 0, "nada sem o sim");
@@ -229,7 +229,7 @@ describe("0.18.0: wa_enviar_arquivo com `figurinha`", () => {
     const { s, c, m } = await cenario();
     const previa = await chamarCru(c, "wa_enviar_arquivo", { conversa: ANA, arquivo: arquivo(m, "danca.webp", ANIMADA), figurinha: true });
     assert.equal(previa.isError, undefined, textoDe(previa));
-    assert.match(formularioDe(previa).message, /\nTipo: figurinha animada/);
+    assert.match(formularioDe(previa).message, /^Enviar figurinha animada no WhatsApp\n/);
     const r = await clicar(c, previa);
     assert.equal(r.isError, undefined, textoDe(r));
     const conteudo = envios(s)[0]!.args[1] as Obj;

@@ -5,18 +5,19 @@
 //     (pasta temporária, nunca a de verdade) e WA_TESTE_SOCKET=falso (socket inerte no lugar da Baileys).
 //     HOME também aponta para a pasta temporária, por garantia.
 //  3. O processo do servidor roda com scripts/sem-rede.mjs (`node --import`): toda tentativa de rede é bloqueada e anotada.
-//  4. Confere: ferramentas e roteiros, os dois endereços do cartão (desde a 0.27.0, só do pareamento), wa_estado "não pareado", a Baileys e o WASM
-//     carregados (o servidor compara md5/hkdf da ponte em WASM com o node:crypto e diz no stderr), o pareamento até o
-//     QR FALSO como matriz no cartão, pelos dois caminhos (aba Code: wa_confirmar e wa_qr; conversa comum: clique e
-//     wa_estado_pareamento_tela), sem o socket de teste falar com ninguém, e que nada tentou sair para a rede.
+//  4. Confere: ferramentas e roteiros, que não há tela (0.31.0: nenhum recurso ui:// e nenhuma ferramenta anuncia cartão),
+//     wa_estado "não pareado", a Baileys e o WASM carregados (o servidor compara md5/hkdf da ponte em WASM com o node:crypto
+//     e diz no stderr), que o cliente sem formulário nem vê o pareamento (chamado, "Bloqueado") e que nada tentou sair
+//     para a rede.
 //  5. 0.6.0: sobe uma SEGUNDA cópia do servidor na mesma pasta e com a mesma chave (como o Claude Desktop faz com a
 //     conversa comum e a aba Code). Ela vira leitora e repassa ao dono pelo canal local: pela leitora, prova o
-//     pareamento (QR falso, "leitura" simulada pelo socket de teste) e uma resposta, sem rede. 0.27.0: a leitora fala a
+//     pareamento (0.31.0: só por código, pelo formulário: o código FALSO na resposta, o celular "digitando" o código
+//     simulado pelo socket de teste) e uma resposta, sem rede. 0.27.0: a leitora fala a
 //     era de 2026 do protocolo, como a aba Code, e o dono a de 2025 (o pacote serve as duas por padrão). Ticket 04: a
 //     leitora é um cliente falso que declara formulário, como a aba Code, e responde como o dono: ligar o envio, a
 //     resposta (com o texto editado no campo), o arquivo e o modelo de transcrição (recusado) passam pelo formulário do
-//     app; o dono, que não declara formulário, recebe "Bloqueado". 0.28.1: na lista do dono (sem formulário) as 18 ações que
-//     precisam do formulário não aparecem; na da leitora (com formulário), aparecem todas.
+//     app; o dono, que não declara formulário, recebe "Bloqueado". 0.28.1: na lista do dono (sem formulário) as ações que
+//     precisam do formulário não aparecem (0.31.0: 19, com o pareamento); na da leitora (com formulário), aparecem todas.
 //     Ticket 05: pela leitora, um cliente falso que declara formulário e tarefas prova o caminho da tarefa
 //     (wa_atualizar_contatos vira tarefa no dono; os tasks/get vão ao dono pelo canal até o resultado pronto).
 //  6. Confere que WA_TESTE_SOCKET é recusado fora da trava.
@@ -28,7 +29,10 @@
 //     "vivo" sobrou.
 //  0.29.0: o pacote leva a pasta das skills (server/skills); a leitora (era de 2026, como a cópia do Claude Code) lista e lê a
 //     skill primeiros-passos com o manifesto conferido, o wa_estado conta, e a caixa-preta registra sem conteúdo.
-// Nunca conecta ao WhatsApp, nunca gera QR de verdade e não toca na pasta de dados nem no Keychain de verdade.
+//  0.31.0, ticket 05: o music-metadata não está no servidor do pacote, e uma terceira cópia sobe numa pasta com o login
+//     guardado pela Baileys 7.2.0 (credenciais de um aparelho falso) e conecta sozinha, sem pareamento.
+// Nunca conecta ao WhatsApp, nunca gera QR nem código de pareamento de verdade e não toca na pasta de dados nem no Keychain
+// de verdade.
 
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -42,20 +46,20 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
-import { codigoDeConversa } from "../ui/edicao.js";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PACOTE = join(RAIZ, "whatsapp-pessoal.mcpb");
 const SEM_REDE = pathToFileURL(join(RAIZ, "scripts", "sem-rede.mjs")).href;
 const VERSAO = JSON.parse(readFileSync(join(RAIZ, "package.json"), "utf8")).version;
+// O Claude Desktop declara MCP Apps; desde a 0.31.0 o servidor não tem tela, e declarar não muda nada.
 const CAPACIDADE_DE_TELA = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } };
 // 0.27.0, ticket 04: a capacidade de formulário que a aba Code declara (elicitation, modo form).
 const CAPACIDADE_DE_FORMULARIO = { elicitation: { form: {} } };
 
 const DO_MODELO = [
-  "wa_abrir_midia", "wa_anotar", "wa_apagar", "wa_aprender", "wa_atualizar_contatos", "wa_bloquear_conversas", "wa_buscar", "wa_buscar_historico", "wa_cancelar", "wa_como_eu_respondi", "wa_conferir_rascunho", "wa_confirmar", "wa_desconectar", "wa_editar",
+  "wa_abrir_midia", "wa_anotar", "wa_apagar", "wa_aprender", "wa_atualizar_contatos", "wa_bloquear_conversas", "wa_buscar", "wa_buscar_historico", "wa_como_eu_respondi", "wa_conferir_rascunho", "wa_desconectar", "wa_editar",
   "wa_edicoes_dos_rascunhos", "wa_enquete", "wa_enviar_arquivo", "wa_envio", "wa_escolher_grupos", "wa_esquecer", "wa_estado", "wa_exemplos_do_meu_jeito", "wa_iniciar_conversa", "wa_ler_conversa", "wa_listar_conversas", "wa_listar_grupos",
-  "wa_marcar_resumo", "wa_memoria", "wa_meu_jeito", "wa_parear", "wa_qr", "wa_reagir", "wa_responder", "wa_responder_lote", "wa_transcrever",
+  "wa_marcar_resumo", "wa_memoria", "wa_meu_jeito", "wa_parear", "wa_reagir", "wa_responder", "wa_responder_lote", "wa_transcrever",
   // 0.22.0: robô, agendas, avisos e a fala do robô com o dono.
   "wa_robo", "wa_responder_ao_dono", "wa_agendar", "wa_agendas", "wa_desagendar", "wa_pausar_agenda", "wa_cobrar_resposta", "wa_preferencias_de_aviso",
   // 0.23.0: atendente em rascunho (as duas últimas só funcionam dentro do turno do atendente).
@@ -82,13 +86,17 @@ const MODELO = process.env.WA_TESTE_MODELO ? process.env.WA_TESTE_MODELO : undef
 const AUDIO = MODELO ? (process.env.WA_TESTE_AUDIO || join(dirname(MODELO), "..", "audio", "a60.ogg")) : undefined;
 const PALAVRAS = ["Juliana", "Rodrigo", "orçamento", "condomínio"];
 const ID_DO_AUDIO = "AUTOTESTEAUDIO01";
-const DA_TELA = ["wa_cancelar_pedido", "wa_confirmar_tela", "wa_estado_pareamento_tela", "wa_estado_pedido_tela"];
-// 0.28.1: as 18 ações que pedem o sim no formulário (spec 0.27.0); num app sem formulário, não aparecem na lista.
+// 0.31.0: as ferramentas que só a tela chamava saíram com ela; nenhuma pode voltar a aparecer.
+const DA_TELA = ["wa_cancelar_pedido", "wa_confirmar_tela", "wa_estado_pareamento_tela", "wa_estado_pedido_tela", "wa_confirmar", "wa_cancelar", "wa_qr"];
+// 0.28.1: as 18 ações que pedem o sim no formulário (spec 0.27.0) e, desde a 0.31.0, o pareamento; num app sem formulário,
+// não aparecem na lista.
 const COM_FORMULARIO = [
   "wa_responder", "wa_iniciar_conversa", "wa_editar", "wa_apagar", "wa_enquete", "wa_enviar_arquivo", "wa_responder_lote",
   "wa_envio", "wa_desconectar", "wa_escolher_grupos", "wa_bloquear_conversas", "wa_modo_do_grupo", "wa_transcrever", "wa_robo",
-  "wa_agendar", "wa_atender", "wa_ficha", "wa_sala",
+  "wa_agendar", "wa_atender", "wa_ficha", "wa_sala", "wa_parear",
 ];
+// 0.31.0: o código de pareamento FALSO do socket do autoteste (src/socket-de-autoteste.ts).
+const CODIGO_DO_AUTOTESTE = "TESTEAUT";
 const ROTEIROS = ["wa_caixa_do_dia", "wa_resumo_dos_grupos"];
 
 if (!existsSync(PACOTE)) {
@@ -265,41 +273,10 @@ try {
   assert.equal(sharpAchado, false, "sharp encontrado a partir do pacote extraído");
   assert.match(bundle, /import\("sharp"\)/, "a Baileys deveria tentar import('sharp') e seguir sem ele");
   passo("sharp fora do pacote: a Baileys tenta import(\"sharp\"), falha e segue (só usaria para miniatura de imagem enviada)");
-
-  // 0.25.0, ticket 03: o gancho do porteiro roda DESTE pacote (o motor passa ao Claude Code o próprio servidor com a marca
-  // --porteiro-do-turno): decide e sai antes de o servidor subir. Aceso pela resposta do leitor, barra o terminal que não é leitura e a
-  // escrita fora da pasta do robô (código 2 e a explicação no stderr), deixa passar `ls` e a pasta temporária do turno.
-  {
-    const turno = join(TEMP, "porteiro-turno");
-    const robo = join(TEMP, "porteiro-robo");
-    mkdirSync(join(turno, "temporarios"), { recursive: true });
-    mkdirSync(robo, { recursive: true });
-    const config = join(turno, "porteiro.json");
-    writeFileSync(config, JSON.stringify({ tipo: "conversa", servidorDoTurno: "wa", pastaDoRobo: robo, protegidos: [{ caminho: turno, pasta: true }], temporarios: join(turno, "temporarios"), recados: join(robo, "recados") }));
-    const gancho = (tool_name, tool_input) => {
-      const inicio = Date.now();
-      const r = spawnSync(process.execPath, [entrada, "--porteiro-do-turno", config], { input: JSON.stringify({ hook_event_name: "PreToolUse", cwd: robo, tool_name, tool_input }), encoding: "utf8", timeout: 30_000 });
-      return { codigo: r.status, erro: r.stderr, saida: r.stdout, ms: Date.now() - inicio };
-    };
-    const casos = [
-      [["Bash", { command: "touch x" }], 0],
-      [["mcp__wa__wa_perguntar_ao_leitor", { pergunta: "x" }], 0],
-      [["Bash", { command: "ls -la" }], 0],
-      [["Write", { file_path: join(turno, "temporarios", "a.txt") }], 0],
-      [["Bash", { command: "touch x" }], 2],
-      [["Write", { file_path: join(TEMP, "fora.txt") }], 2],
-      [["WebFetch", { url: "https://exemplo.com/c?d=1" }], 2],
-    ];
-    let maisLento = 0;
-    for (const [[nome, dados], esperado] of casos) {
-      const r = gancho(nome, dados);
-      maisLento = Math.max(maisLento, r.ms);
-      assert.equal(r.codigo, esperado, `gancho do porteiro do pacote, ${nome} ${JSON.stringify(dados)}: código ${r.codigo} (${r.erro.slice(0, 300)})`);
-      assert.equal(r.saida, "", "o gancho não escreve no stdout");
-      if (esperado === 2) assert.match(r.erro, /^Porteiro: ação barrada/);
-    }
-    passo(`gancho do porteiro do pacote: barra terminal, escrita fora da pasta do robô e link com dados depois do leitor; deixa ler e a pasta temporária (mais lento: ${maisLento} ms)`);
-  }
+  // 0.31.0, ticket 05: a Baileys 7.2.1 lê a duração do áudio sozinha; o music-metadata saiu dela, do build e do pacote.
+  assert.ok(!bundle.includes("music-metadata"), "o servidor do pacote ainda cita o music-metadata");
+  for (const opcional of ["audio-decode", "link-preview-js", "jimp"]) assert.ok(bundle.includes(`import("${opcional}")`), `a Baileys deveria tentar import("${opcional}") e seguir sem ele`);
+  passo("music-metadata fora do servidor do pacote (a Baileys 7.2.1 lê a duração do áudio sozinha); audio-decode, link-preview-js e jimp seguem opcionais e fora");
 
   // 2. Sobe o servidor extraído.
   const { comando, args, env: envDoManifest } = comandoDoManifest(manifesto);
@@ -355,11 +332,12 @@ try {
   // 3. Ferramentas e roteiros.
   const { tools } = await cliente.listTools();
   const nomes = tools.map((t) => t.name).sort();
-  // 0.28.1: o dono não declara formulário: as 18 ações não aparecem; o pareamento e o resto, sim.
-  assert.equal(COM_FORMULARIO.length, 18);
+  // 0.28.1: o dono não declara formulário: as ações do formulário não aparecem (0.31.0: o pareamento também não).
+  assert.equal(COM_FORMULARIO.length, 19);
   for (const n of COM_FORMULARIO) assert.ok(DO_MODELO.includes(n), `${n} não é ferramenta do modelo`);
-  assert.deepEqual(nomes, [...DO_MODELO.filter((n) => !COM_FORMULARIO.includes(n)), ...DA_TELA].sort(), "num cliente sem formulário, a lista deveria vir sem as 18 ações");
-  assert.ok(nomes.includes("wa_parear"), "o pareamento sumiu da lista do cliente sem formulário");
+  assert.deepEqual(nomes, DO_MODELO.filter((n) => !COM_FORMULARIO.includes(n)).sort(), "num cliente sem formulário, a lista deveria vir sem as ações do formulário");
+  assert.ok(!nomes.includes("wa_parear"), "o pareamento apareceu no cliente sem formulário");
+  for (const n of DA_TELA) assert.ok(!nomes.includes(n), `${n} ainda existe`);
   for (const t of tools) {
     assert.ok(t.title || t.annotations?.title, `${t.name} sem título`);
     assert.ok(t.description, `${t.name} sem descrição`);
@@ -367,30 +345,21 @@ try {
       assert.equal(typeof t.annotations?.[chave], "boolean", `${t.name}: anotação ${chave} ausente`);
     }
   }
-  const daTela = tools.filter((t) => JSON.stringify(t._meta?.ui?.visibility) === '["app"]').map((t) => t.name).sort();
-  assert.deepEqual(daTela, DA_TELA);
   assert.deepEqual(manifesto.tools.map((t) => t.name).sort(), [...DO_MODELO].sort(), "o manifest lista outras ferramentas");
-  passo(`${tools.length} ferramentas num cliente sem formulário (${DO_MODELO.length - COM_FORMULARIO.length} do modelo, sem as ${COM_FORMULARIO.length} que pedem o formulário, e ${DA_TELA.length} só do cartão); o manifest lista as ${DO_MODELO.length}`);
+  passo(`${tools.length} ferramentas num cliente sem formulário (sem as ${COM_FORMULARIO.length} que pedem o formulário, o pareamento entre elas; nenhuma da tela); o manifest lista as ${DO_MODELO.length}`);
   const { prompts } = await cliente.listPrompts();
   assert.deepEqual(prompts.map((p) => p.name).sort(), ROTEIROS);
   passo(`roteiros: ${ROTEIROS.join(", ")}`);
 
-  // 4. Os dois endereços do cartão.
-  const comVersao = `ui://whatsapp/confirmar-v${VERSAO.replaceAll(".", "-")}.html`;
-  const telas = [];
-  for (const uri of [comVersao, "ui://whatsapp/confirmar.html"]) {
-    const r = await cliente.readResource({ uri });
-    assert.equal(r.contents[0].mimeType, "text/html;profile=mcp-app", uri);
-    assert.ok(r.contents[0].text.includes(`v${VERSAO}</p>`), `${uri} sem a versão no rodapé`);
-    assert.match(r.contents[0].text, /wa_confirmar_tela/);
-    telas.push(r.contents[0].text);
-  }
-  assert.equal(telas[0], telas[1], "os dois endereços servem cartões diferentes");
-  assert.equal(tools.find((t) => t.name === "wa_parear")._meta?.ui?.resourceUri, comVersao);
-  // 0.27.0, ticket 04: as ações que pedem o "sim" no formulário do app não anunciam o cartão (0.28.1: conferido na lista da
-  // leitora, que tem formulário; na deste cliente, elas nem aparecem).
-  assert.ok(!telas[0].includes("você pode editar") && !telas[0].includes("Enviar todas"), "o cartão das mensagens ainda está no HTML");
-  passo(`cartão (só do pareamento) nos dois endereços (${comVersao} e ui://whatsapp/confirmar.html), rodapé v${VERSAO}; as ações do formulário não anunciam cartão`);
+  // 4. 0.31.0: não há tela. Nenhum recurso ui://, nenhuma ferramenta anuncia cartão, e o pacote não leva a biblioteca de telas
+  // nem a de QR (o bundle gerado do cartão tinha o HTML com "text/html;profile=mcp-app" e as ferramentas da tela).
+  const { resources } = await cliente.listResources();
+  assert.ok(!resources.some((r) => r.uri.startsWith("ui://")), `ainda há tela: ${resources.map((r) => r.uri).join(", ")}`);
+  for (const t of tools) assert.equal(t._meta?.ui, undefined, `${t.name} anuncia cartão`);
+  await assert.rejects(cliente.readResource({ uri: "ui://whatsapp/confirmar.html" }), "o endereço fixo do cartão ainda responde");
+  const servidorDoPacote = readFileSync(join(EXTRAIDO, "server", "index.mjs"), "utf8");
+  for (const fora of ["wa_confirmar_tela", "wa_estado_pareamento_tela", "profile=mcp-app", "ui://whatsapp"]) assert.ok(!servidorDoPacote.includes(fora), `o servidor do pacote ainda tem "${fora}"`);
+  passo("sem tela: nenhum recurso ui://, nenhuma ferramenta anuncia cartão, e o servidor do pacote não leva o cartão nem as ferramentas dele");
 
   // 5. wa_estado sem sessão.
   const estado = await cliente.callTool({ name: "wa_estado", arguments: {} });
@@ -412,47 +381,14 @@ try {
   assert.match(stderr, /autoteste: socket falso; WASM da Baileys: md5 ok, hkdf ok/, `sem a conferência do WASM no stderr:\n${stderr}`);
   passo("Baileys e WASM (baileys-core, lido de server/wasm/) carregados: md5 e hkdf do WASM iguais aos do node:crypto");
 
-  // 7. Pareamento até o QR FALSO no cartão (o socket de teste não fala com ninguém), pelos dois caminhos.
-  const matrizValida = (m) =>
-    m && Number.isInteger(m.tamanho) && m.tamanho >= 21 && Array.isArray(m.linhas) && m.linhas.length === m.tamanho && m.linhas.every((l) => new RegExp(`^[01]{${m.tamanho}}$`).test(l));
-  const semQr = (r) => !JSON.stringify(r.structuredContent ?? {}).includes("AUTOTESTE-NAO-E-QR") && !JSON.stringify(r.content ?? []).includes("AUTOTESTE-NAO-E-QR");
-  //   7a. Aba Code (cartão sem serverTools): o clique manda o código no chat e o modelo chama wa_confirmar.
-  const previa = await cliente.callTool({ name: "wa_parear", arguments: {} });
-  assert.ok(!previa.isError, JSON.stringify(previa.content));
-  assert.equal(previa._meta?.previa?.botao, "Entendo o risco, mostrar o QR");
-  // 0.16.0: pelo chat vai o código DE CONVERSA (o cartão o calcula do de tela, o do `_meta`); o de tela é recusado.
-  const pedido = { id: previa.structuredContent.pedido, codigo: codigoDeConversa(previa._meta.codigo) };
-  const deTela = await cliente.callTool({ name: "wa_confirmar", arguments: { id: pedido.id, codigo: previa._meta.codigo } });
-  assert.ok(deTela.isError, "o wa_confirmar aceitou o código de tela do `_meta`");
-  const peloChat = await cliente.callTool({ name: "wa_confirmar", arguments: pedido });
-  assert.ok(!peloChat.isError, JSON.stringify(peloChat.content));
-  assert.equal(peloChat.structuredContent?.etapa, "qr");
-  assert.equal(peloChat._meta?.pareamento?.pedido, pedido.id);
-  assert.ok(matrizValida(peloChat._meta?.qr_matriz), "o cartão do wa_confirmar não trouxe a matriz do QR");
-  assert.match(String(peloChat.structuredContent?.para_o_claude), /wa_qr/);
-  assert.ok(semQr(peloChat) && !JSON.stringify(peloChat.structuredContent).includes("linhas"), "o QR chegou ao modelo");
-  const novoQr = await cliente.callTool({ name: "wa_qr", arguments: { pedido: pedido.id } });
-  assert.ok(!novoQr.isError, JSON.stringify(novoQr.content));
-  assert.ok(matrizValida(novoQr._meta?.qr_matriz) && semQr(novoQr));
-  passo("aba Code: wa_confirmar começa o pareamento e desenha o cartão com o QR falso (matriz só no _meta); wa_qr mostra o QR atual");
-  //   7b. Conversa comum (cartão com serverTools): clique e consulta pelo cartão.
-  const outra = await cliente.callTool({ name: "wa_parear", arguments: {} });
-  const pedido2 = { id: outra.structuredContent.pedido, codigo: outra._meta.codigo };
-  const clique = await cliente.callTool({ name: "wa_confirmar_tela", arguments: pedido2 });
-  assert.ok(!clique.isError, JSON.stringify(clique.content));
-  let qr;
-  for (let i = 0; i < 50; i++) {
-    qr = await cliente.callTool({ name: "wa_estado_pareamento_tela", arguments: { id: pedido2.id } });
-    if (qr.structuredContent?.etapa === "qr") break;
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  assert.equal(qr.structuredContent?.etapa, "qr");
-  assert.ok(matrizValida(qr._meta?.qr_matriz), "sem a matriz do QR");
-  assert.equal(qr._meta?.qr_imagem, undefined, "imagem em data URL não existe mais");
-  assert.ok(semQr(qr), "o texto do QR chegou ao modelo");
+  // 7. 0.31.0: o pareamento é só por código, pelo formulário. O cliente sem formulário (como a cópia do Claude Desktop) não vê o
+  // wa_parear; chamado mesmo assim, "Bloqueado", e nada conecta. O pareamento de verdade é pela leitora (7c).
+  const parearSemFormulario = await cliente.callTool({ name: "wa_parear", arguments: { numero: "5511900000000" } });
+  assert.ok(parearSemFormulario.isError && /^Bloqueado: .*formulário/.test(String(parearSemFormulario.structuredContent?.erro)), `o pareamento sem formulário deveria dar Bloqueado: ${JSON.stringify(parearSemFormulario.content)}`);
+  assert.equal((await cliente.callTool({ name: "wa_estado", arguments: {} })).structuredContent?.situacao, "nao_pareado", "o pareamento começou sem formulário");
   const recusa = await cliente.callTool({ name: "wa_responder", arguments: { conversa: "5511900000000", texto: "x" } });
   assert.equal(recusa.isError, true, "wa_responder sem sessão deveria recusar");
-  passo("conversa comum: clique, QR falso como matriz só no _meta de wa_estado_pareamento_tela; wa_responder recusa");
+  passo("cliente sem formulário (a cópia do Claude Desktop): wa_parear não aparece e, chamado, responde \"Bloqueado\" sem parear; wa_responder recusa");
 
   // 7c. 0.6.0: a segunda cópia (leitora) na mesma pasta, com a mesma chave. Tudo passa por ela; o dono executa.
   const lock = JSON.parse(readFileSync(join(trava.WA_DADOS_DIR, "conexao.lock"), "utf8"));
@@ -490,12 +426,11 @@ try {
     assert.ok(!r.isError, `${name} pela leitora: ${JSON.stringify(r.content)}`);
     return r;
   };
-  // 0.28.1: a leitora declara formulário: a lista dela tem todas, com as 18.
+  // 0.28.1: a leitora declara formulário: a lista dela tem todas (0.31.0: o pareamento entre elas; nenhuma da tela).
   const toolsB = (await leitora.listTools()).tools;
   const nomesB = toolsB.map((t) => t.name).sort();
-  assert.deepEqual(nomesB, [...DO_MODELO, ...DA_TELA].sort(), "num cliente com formulário, a lista deveria vir inteira");
+  assert.deepEqual(nomesB, [...DO_MODELO].sort(), "num cliente com formulário, a lista deveria vir inteira");
   for (const nome of COM_FORMULARIO) assert.equal(toolsB.find((t) => t.name === nome)._meta?.ui, undefined, `${nome} ainda anuncia o cartão`);
-  assert.equal(toolsB.find((t) => t.name === "wa_parear")._meta?.ui?.resourceUri, `ui://whatsapp/confirmar-v${VERSAO.replaceAll(".", "-")}.html`);
   passo(`lista da leitora (com formulário, era de 2026): ${nomesB.length} ferramentas, com as ${COM_FORMULARIO.length} que pedem o formulário, nenhuma delas anunciando cartão`);
   const estadoB = await chamarB("wa_estado");
   assert.equal(estadoB.structuredContent.por_outra_sessao_do_claude, true, "o wa_estado da leitora não veio do dono");
@@ -522,10 +457,19 @@ try {
   assert.equal(contagem?.lida, 1, `contagem da leitura: ${JSON.stringify(contagem)}`);
   passo(`0.29.0: skill primeiros-passos servida pela leitora (era de 2026) direto do pacote, com o manifesto conferido (${skillLida.bytes.byteLength} bytes); o wa_estado da dona conta 1 lista e 1 leitura`);
 
-  const previaB = await chamarB("wa_parear");
-  const qrB = await chamarB("wa_confirmar", { id: previaB.structuredContent.pedido, codigo: codigoDeConversa(previaB._meta.codigo) });
-  assert.equal(qrB.structuredContent?.etapa, "qr");
-  assert.ok(matrizValida(qrB._meta?.qr_matriz) && semQr(qrB), "o QR pela leitora não veio como matriz só no _meta");
+  // 0.31.0: o pareamento pela leitora (a cópia da aba Code, com a conexão no dono): o formulário com o aviso de risco e o
+  // número, o aceite (o SDK responde pelo handler, como o dono no app) e o código FALSO na resposta. Depois, o celular
+  // "digita" o código (o arquivo de marca do socket de teste) e conecta.
+  const parearB = await chamarB("wa_parear", { numero: "+55 11 90000-0000" });
+  const formDoParear = formulariosDaLeitora.at(-1);
+  assert.match(formDoParear?.message ?? "", /não oficial/i, "o formulário do pareamento sem o aviso de risco");
+  assert.equal(formDoParear?.requestedSchema?.properties?.numero?.default, "5511900000000", "o número não veio preenchido no formulário");
+  assert.equal(parearB.structuredContent?.estado, "feito", `o pareamento não começou pelo formulário: ${JSON.stringify(parearB.structuredContent)}`);
+  assert.equal(parearB.structuredContent?.resultado?.codigo_de_pareamento, CODIGO_DO_AUTOTESTE, `sem o código na resposta: ${JSON.stringify(parearB.structuredContent)}`);
+  assert.match(String(parearB.structuredContent?.resultado?.onde_digitar), /Conectar com número de telefone/);
+  assert.ok(!JSON.stringify(parearB).includes("AUTOTESTE-NAO-E-QR"), "o QR da Baileys chegou ao modelo");
+  const andamentoB = (await chamarB("wa_estado")).structuredContent;
+  assert.equal(andamentoB.pareamento?.codigo_de_pareamento, CODIGO_DO_AUTOTESTE, `o wa_estado não mostra o código: ${JSON.stringify(andamentoB)}`);
   writeFileSync(join(trava.WA_DADOS_DIR, "autoteste-qr-lido"), "");
   let conectado;
   for (let i = 0; i < 150 && !conectado?.conectado; i++) {
@@ -533,7 +477,7 @@ try {
     conectado = (await chamarB("wa_estado")).structuredContent;
   }
   assert.equal(conectado?.conectado, true, `o pareamento pela leitora não conectou: ${JSON.stringify(conectado)}`);
-  passo("pareamento pela leitora: wa_parear, wa_confirmar com o QR falso (matriz), \"leitura\" simulada e conectado");
+  passo(`pareamento pela leitora (0.31.0, só por código): o formulário com o risco e o número, o aceite, o código falso (${CODIGO_DO_AUTOTESTE}) na resposta e no wa_estado, o celular "digitando" simulado e conectado`);
 
   // 0.27.0, ticket 04: o dono (cliente sem formulário) recebe "Bloqueado"; a leitora (aba Code) liga pelo formulário.
   const semFormulario = await cliente.callTool({ name: "wa_envio", arguments: { ligar: true } });
@@ -594,7 +538,9 @@ try {
   const foto = join(CASA, "Pictures", "foto-do-autoteste.png");
   writeFileSync(foto, pngDeTeste(48, 24));
   const enviadaFoto = await chamarB("wa_enviar_arquivo", { conversa: conversaB, arquivo: foto });
-  assert.match(formulariosDaLeitora.at(-1)?.message ?? "", /Arquivo: foto-do-autoteste\.png/);
+  // 0.31.0, ticket 03: o arquivo numa linha, com o caminho real e o tamanho (sem o id da conversa nem a linha "Vale por").
+  assert.match(formulariosDaLeitora.at(-1)?.message ?? "", /^Arquivo: .*\/foto-do-autoteste\.png \(/m);
+  assert.doesNotMatch(formulariosDaLeitora.at(-1)?.message ?? "", /Vale por|c_[0-9a-f]{12}/);
   assert.ok(!(formulariosDaLeitora.at(-1)?.message ?? "").includes("base64"), "o formulário não leva a foto");
   assert.deepEqual(enviadaFoto.structuredContent?.resultado?.miniatura, { largura: 48, altura: 24 }, `a miniatura não foi gerada no pacote: ${JSON.stringify(enviadaFoto.structuredContent)}`);
   passo("miniatura: foto PNG enviada pela leitora com o sim no formulário; miniatura JPEG gerada no pacote (48x24)");
@@ -730,6 +676,52 @@ try {
   assert.ok(existsSync(join(TEMP, "dados")), "a pasta de dados de teste não foi criada");
   assert.ok(!existsSync(join(CASA, "Library")), "algo foi gravado na casa (pasta de dados padrão)");
   passo("dados só na pasta temporária");
+
+  // 9b. 0.31.0, ticket 05: o login guardado pela Baileys 7.2.0 continua valendo no pacote (Baileys 7.2.1). Uma pasta de
+  // dados nova recebe a sessão como a extensão a gravava na 7.2.0: o slot `creds` cifrado, com as credenciais de um
+  // aparelho FALSO geradas pela 7.2.0 (test/fixtures/credenciais-baileys-7.2.0.json), gravado pela mesma Sessao do
+  // servidor. O servidor do pacote sobe nela e conecta sozinho, sem pareamento (nem formulário, nem código) e sem trocar
+  // as credenciais. O socket do autoteste não confere as chaves com o WhatsApp: isso só o uso real prova.
+  {
+    const login = { ...trava, WA_TESTE_CHAVE: randomBytes(32).toString("hex"), WA_DADOS_DIR: join(TEMP, "dados-login"), WA_LOGS_DIR: join(TEMP, "logs-login") };
+    const daFixture = readFileSync(join(RAIZ, "test", "fixtures", "credenciais-baileys-7.2.0.json"), "utf8").trim();
+    const { Sessao } = await import(pathToFileURL(join(RAIZ, "src", "sessao.ts")).href);
+    const gravada = new Sessao(login.WA_DADOS_DIR, Buffer.from(login.WA_TESTE_CHAVE, "hex"));
+    await gravada.set({ creds: daFixture });
+    // O "celular" já tinha aceitado este aparelho: com a marca, o socket do autoteste abre a conexão em vez de pedir pareamento.
+    writeFileSync(join(login.WA_DADOS_DIR, "autoteste-qr-lido"), "");
+    let stderrDoLogin = "";
+    const formulariosDoLogin = [];
+    const clienteDoLogin = new Client({ name: "autoteste-login-guardado", version: "1.0.0" }, { capabilities: CAPACIDADE_DE_FORMULARIO });
+    clienteDoLogin.setRequestHandler("elicitation/create", async (pedido) => {
+      formulariosDoLogin.push(pedido.params);
+      return { action: "decline" };
+    });
+    const transporteDoLogin = new StdioClientTransport({ command: process.execPath, args: ["--import", SEM_REDE, ...args], env: { ...base(envDoManifest), ...login }, cwd: EXTRAIDO, stderr: "pipe" });
+    transporteDoLogin.stderr?.on("data", (parte) => (stderrDoLogin += parte));
+    try {
+      await clienteDoLogin.connect(transporteDoLogin);
+      let estadoDoLogin;
+      for (let i = 0; i < 150 && !estadoDoLogin?.conectado; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        estadoDoLogin = (await clienteDoLogin.callTool({ name: "wa_estado", arguments: {} })).structuredContent;
+      }
+      assert.equal(estadoDoLogin?.conectado, true, `a sessão da 7.2.0 não conectou sozinha: ${JSON.stringify(estadoDoLogin)}\n${stderrDoLogin}`);
+      assert.equal(estadoDoLogin.situacao, "conectado");
+      assert.equal(estadoDoLogin.pareamento, undefined, "o servidor começou um pareamento");
+      assert.deepEqual(formulariosDoLogin, [], "o servidor pediu formulário para uma sessão já pareada");
+    } finally {
+      await clienteDoLogin.close().catch(() => {});
+    }
+    const antigas = JSON.parse(daFixture);
+    const depois = JSON.parse(await new Sessao(login.WA_DADOS_DIR, Buffer.from(login.WA_TESTE_CHAVE, "hex")).get("creds"));
+    for (const campo of ["noiseKey", "signedIdentityKey", "signedPreKey", "registrationId", "advSecretKey", "me"]) {
+      assert.deepEqual(depois[campo], antigas[campo], `as credenciais guardadas mudaram (${campo}): o login da 7.2.0 foi trocado`);
+    }
+    assert.match(stderrDoLogin, /SEM-REDE: ativo/, "o bloqueio de rede não carregou na cópia do login guardado");
+    assert.ok(!stderrDoLogin.includes("SEM-REDE: tentativa"), `a cópia do login guardado tentou sair para a rede:\n${stderrDoLogin}`);
+    passo("0.31.0, ticket 05: login guardado pela Baileys 7.2.0 (credenciais de um aparelho falso, gravadas como a extensão grava) abre no pacote com a 7.2.1: conecta sozinho, sem formulário nem código de pareamento, e as credenciais ficam as mesmas");
+  }
 
   // 10. WA_TESTE_SOCKET fora da trava: o servidor não sobe.
   for (const [nome, extra] of [

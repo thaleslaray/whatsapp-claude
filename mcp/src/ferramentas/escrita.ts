@@ -1,7 +1,7 @@
-// Ferramentas com cartão (Fase 2): wa_parear, wa_envio, wa_responder e wa_desconectar.
+// Ferramentas com formulário (Fase 2): wa_parear, wa_envio, wa_responder e wa_desconectar.
 // Nenhuma age antes do sim do dono no formulário. Tudo que dá para recusar é recusado ANTES da prévia (envio
 // desligado, grupo não escolhido, conversa desconhecida ou na lista "nunca ler", limite do dia, leitor, sem conexão) e
-// conferido de novo no sim (a prévia pode ter ficado 10 minutos no chat).
+// conferido de novo no sim (o formulário pode ter ficado até 30 minutos aberto).
 // 0.7.0: wa_responder também envia para grupo ESCOLHIDO (decisão do dono, 13/11/2026). O formulário mostra, bem à vista,
 // quantos participantes recebem: é o dado que evita mandar para o grupo errado.
 
@@ -9,10 +9,11 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { dataIso } from "../apresentacao.ts";
 import { descricaoCurta, ErroDeBanco, type Banco, type EntradaIndice } from "../banco.ts";
-import type { Previa } from "../confirmacao.ts";
+import type { EdicaoDeTexto, Previa } from "../confirmacao.ts";
 import type { Contexto } from "../contexto.ts";
 import { ehGrupo, ehIndividual, formatarNumero } from "../jid.ts";
 import { marcaDoRascunho } from "../jeito.ts";
+import { codigoEmAndamento, ERRO_DO_NUMERO, numeroDoPareamento, ONDE_DIGITAR, pareamentoEmAndamento } from "../pareamento.ts";
 import { registrarEscrita, respostaJson } from "../respostas.ts";
 import { aprenderComOEnvio, contarDesistencia } from "./jeito.ts";
 import type { Citacao } from "../transporte.ts";
@@ -42,6 +43,20 @@ export function alvoDe(banco: Banco, e: EntradaIndice): string {
   if (e.grupo) return `grupo ${banco.idPublico(e.jid)}`;
   return e.numero ? `${formatarNumero(e.numero)} · ${banco.idPublico(e.jid)}` : `conversa ${banco.idPublico(e.jid)}`;
 }
+
+/** 0.31.0, ticket 03: o "para quem" do formulário, sem id: o número formatado, ou a marca de grupo (o nome vem à parte). */
+export function paraDe(e: EntradaIndice, rotulo?: string): NonNullable<Previa["para"]> {
+  return { ...(rotulo ? { rotulo } : {}), ...(e.grupo ? { grupo: true } : e.numero ? { numero: formatarNumero(e.numero) } : {}) };
+}
+
+/** 0.31.0, ticket 03: o aviso de limite, só quando muda a decisão: depois deste envio, 80% ou mais do limite do dia usado. */
+export function pertoDoLimite(depois: number, limite: number, de = "respostas"): string[] {
+  return limite > 0 && depois >= Math.ceil(limite * 0.8) ? [`Aviso: perto do limite do dia, ${depois} de ${limite} ${de} com este envio.`] : [];
+}
+
+/** O texto que situa o envio a um grupo: quantos recebem (o aviso que evita mandar ao grupo errado). */
+export const paraOGrupo = (participantes: number | undefined, oQue: string, oQueVai = "ENVIO"): string =>
+  `${oQueVai} PARA GRUPO: ${participantes ? `${participantes} participantes vão receber` : "todos os participantes vão receber (não consegui saber quantos)"}${oQue}.`;
 
 /** Quem escreveu uma mensagem de grupo, para a chave dela (citar, reagir): o participante guardado ou o número. */
 export function participanteDe(m: { de_mim: boolean; participante?: string; remetente?: { numero?: string } }): string | undefined {
@@ -84,6 +99,11 @@ export function resolverParaEscrever(banco: Banco, conversa: string, opcoes: { g
   return e;
 }
 
+/** 0.31.0: o corpo do pareamento: o número, só dígitos (vazio até o dono preencher o campo). */
+interface CorpoDoPareamento {
+  numero: string;
+}
+
 interface CorpoResposta {
   jid: string;
   texto: string;
@@ -91,78 +111,115 @@ interface CorpoResposta {
 }
 
 export function registrarEscritas(server: McpServer, ctx: Contexto): void {
+  // 0.31.0, ticket 01: o pareamento é só por código e pede o sim no formulário do app, como as outras ações. O número vem do
+  // argumento (o campo já vem preenchido) ou do campo do formulário; o sim gera o código, que volta na resposta.
   registrarEscrita(
     server,
     ctx.pedidos,
     "wa_parear",
     { destrutiva: false, idempotente: false },
     {
-      title: "Conectar o WhatsApp (QR ou código pelo número)",
+      title: "Conectar o WhatsApp (código pelo número)",
       description:
-        "Mostra o cartão de pareamento: primeiro o aviso de risco (cliente não oficial, pode levar a restrição ou banimento do número) com o botão " +
-        '"Entendo o risco, mostrar o QR"; só depois do clique o QR aparece no cartão. Nada conecta antes do clique, e você nunca vê o QR. ' +
-        "Na conversa comum o QR aparece no mesmo cartão e se renova sozinho. Na aba Code o clique manda uma mensagem \"Confirmo o pedido <id>, código <codigo>.\": " +
-        "chame wa_confirmar com ela, e o resultado desenha um cartão novo com o QR (QR novo: wa_qr, quando o cartão pedir). " +
-        "Só funciona sem sessão salva (veja wa_estado). " +
-        "Dois modos: QR (escanear com a câmera do celular) ou código pelo número (8 letras para digitar no celular, bom quando a câmera não lê ou o WhatsApp está no mesmo celular). " +
-        "Se o dono não disse o modo, pergunte ao dono: QR ou código pelo número? (no código, peça o número com DDI e DDD) e só então chame com `metodo`. " +
-        "Sem `metodo`, o cartão oferece \"Mostrar QR\" e \"Usar código\" (com o campo do número) antes do aceite; na aba Code o cartão não tem essa escolha e fica no QR. " +
-        "`metodo: \"codigo\"` (com `numero`, o número do WhatsApp com DDI e DDD, só dígitos) troca o QR por um código de 8 letras, que aparece no cartão e na resposta: o dono digita em WhatsApp > Aparelhos conectados > Conectar com número de telefone. " +
-        'Exemplos: "conecta o meu WhatsApp", "quero parear o WhatsApp", "pareia por código no número 5511999998888".',
+        "Pede ao dono, no formulário do app, o sim para conectar o WhatsApp dele a este computador, com o aviso de risco (cliente não oficial, pode levar a restrição ou banimento do número) " +
+        "e o campo do número do WhatsApp com DDI e DDD (já preenchido se você passar `numero`; sem ele, o dono digita no formulário). Nada conecta antes do sim. " +
+        "O resultado só volta depois da resposta dele e traz o código de 8 letras, onde digitar no celular " +
+        `(${ONDE_DIGITAR}) e os segundos que faltam: diga isso ao dono. ` +
+        "Não chame de novo para confirmar. Depois, wa_estado mostra o andamento (o código enquanto vale, conectando, conectado ou expirado). " +
+        "Só funciona sem sessão salva (veja wa_estado). Se o dono disser o número no pedido, passe em `numero`. " +
+        'Exemplos: "conecta o meu WhatsApp", "quero parear o WhatsApp", "pareia o número 5511999998888".',
       inputSchema: z.strictObject({
-        metodo: z.enum(["qr", "codigo"]).optional().describe("qr ou codigo (precisa de numero); sem ele, o cartão oferece a escolha"),
-        numero: z.string().trim().min(1).max(30).optional().describe("Só com metodo codigo: o número do WhatsApp a parear, com DDI e DDD"),
+        numero: z.string().trim().min(1).max(30).optional().describe("O número do WhatsApp a conectar, com DDI e DDD (ex.: 5511999998888). Sem ele, o dono digita no formulário"),
       }),
     },
-    async ({ metodo, numero }, _mcp, escrever) => {
-      if (metodo !== "codigo" && numero !== undefined) throw new Error("`numero` só vale com `metodo: \"codigo\"`. Nada foi preparado.");
-      const digitos = numero?.replace(/[\s()+.-]/g, "");
-      if (metodo === "codigo" && (!digitos || !/^\d{10,15}$/.test(digitos))) {
-        throw new Error("Para parear por código, passe `numero` com DDI e DDD (de 10 a 15 dígitos, ex.: 5511999998888). Nada foi preparado.");
+    async ({ numero }, _mcp, escrever) => {
+      let digitos: string | undefined;
+      if (numero !== undefined) {
+        digitos = numeroDoPareamento(numero) ?? undefined;
+        if (!digitos) throw new Error(`${ERRO_DO_NUMERO} Nada foi preparado.`);
       }
       const { sessao } = await ctx.nucleo();
       if (await sessao.pareada()) throw new Error("O WhatsApp já está pareado neste computador (veja wa_estado). Para trocar de número, use wa_desconectar antes.");
       ctx.exigirDono();
+      // Um pareamento já em andamento: o sim de um formulário novo só devolveria o mesmo (ver iniciarPareamento). Diz o
+      // código que vale (ele já saiu com o sim do dono) ou manda conferir, sem abrir formulário.
+      const atual = ctx.transporte?.estado();
+      if (pareamentoEmAndamento(atual)) {
+        const codigo = codigoEmAndamento(atual, ctx.agora());
+        const frase = codigo
+          ? `Já há um pareamento em andamento, com o código ${codigo.codigo_de_pareamento} (faltam ${codigo.segundos_restantes} s). No celular: ${ONDE_DIGITAR}, e digite o código. Para outro número, espere este vencer (5 minutos). Nada novo foi preparado.`
+          : "Já há um pareamento em andamento. Chame wa_estado daqui a alguns segundos para ver como está. Nada novo foi preparado.";
+        return respostaJson({ pareamento: "em_andamento", ...(codigo ?? {}), para_o_claude: frase });
+      }
       const previa: Previa = {
         tipo: "parear",
         titulo: "Conectar o WhatsApp a este computador",
         alvo: "este computador",
+        // 0.31.0, ticket 03: só os riscos. Saíram o "como" (o código e onde digitar vêm na resposta), o prazo de 5 minutos e
+        // o "envio começa desligado" (não mudam a decisão).
         riscos: RISCOS_DO_PAREAMENTO,
-        ...(metodo === "codigo" ? { destaque: `PAREAMENTO POR CÓDIGO para o número +${digitos}.` } : {}),
-        detalhes: [
-          "Nada se conecta antes do seu clique.",
-          ...(metodo === "codigo" ? ["Depois do clique, aparece um código de 8 letras: no celular, WhatsApp > Aparelhos conectados > Conectar com número de telefone e digite o código."] : []),
-          "O QR vale 60 s; depois aparece outro (sozinho, ou pelo botão \"Mostrar novo QR\"). O pareamento inteiro tem 5 minutos. Se não terminar, nada fica salvo.",
-          "O envio de respostas começa desligado.",
-        ],
-        botao: metodo === "codigo" ? "Entendo o risco, mostrar o código" : "Entendo o risco, mostrar o QR",
-        ...(metodo === undefined ? { escolher_modo: true } : {}),
+        botao: "Entendo o risco, gerar o código",
+      };
+      // O campo do número: o que o dono deixar nele é o número que vai (conferido como o argumento).
+      const edicao: EdicaoDeTexto<CorpoDoPareamento> = {
+        limite: 30,
+        unidade: "caracteres",
+        comTexto: (novo) => ({ numero: novo }),
+        formulario: {
+          campos: {
+            type: "object",
+            properties: {
+              numero: {
+                type: "string",
+                title: "Número do WhatsApp (com DDI e DDD)",
+                description: "Ex.: 5511999998888",
+                minLength: 10,
+                maxLength: 30,
+                ...(digitos ? { default: digitos } : {}),
+              },
+            },
+            required: ["numero"],
+          },
+          ler: (campos) => {
+            const n = numeroDoPareamento(typeof campos.numero === "string" ? campos.numero : "");
+            if (!n) throw new Error(`${ERRO_DO_NUMERO} Nada foi conectado.`);
+            return { texto: n, conferir: [] };
+          },
+        },
       };
       return escrever(
         "wa_parear",
-        metodo === "codigo" ? { metodo, numero: digitos! } : {},
+        { numero: digitos ?? "" },
         previa,
-        async (c: { metodo?: string; numero?: string }) => {
+        async (c: CorpoDoPareamento) => {
           // Banco que a chave atual não abre (chave do cofre perdida ou arquivo alterado): não serve para nada e travaria as
-          // outras ferramentas. Só depois do aceite de risco (este clique) ele é apagado, antes de parear.
+          // outras ferramentas. Só depois do sim (o aceite do risco) ele é apagado, antes de parear.
           const { banco } = await ctx.nucleo();
           if (!banco.legivel()) banco.apagarTudo();
-          if (c.numero) {
-            await ctx.iniciarPareamento({ numero: c.numero });
-            const e = await ctx.esperarQr();
-            const codigo = e?.situacao === "aguardando_codigo" ? e.codigo_de_pareamento : undefined;
+          await ctx.iniciarPareamento({ numero: c.numero });
+          const e = await ctx.esperarCodigo();
+          const codigo = codigoEmAndamento(e, ctx.agora());
+          if (codigo) {
             return {
               pareamento: "iniciado",
-              metodo: "codigo",
-              ...(codigo ? { codigo_de_pareamento: codigo } : {}),
-              frase: codigo
-                ? `Código de pareamento: ${codigo}. No celular: WhatsApp > Aparelhos conectados > Conectar com número de telefone e digite o código.`
-                : "Pareamento por código iniciado: o código aparece no cartão em instantes.",
+              ...codigo,
+              frase:
+                `Código de pareamento: ${codigo.codigo_de_pareamento}. Diga ao dono para abrir no celular ${ONDE_DIGITAR} e digitar esse código ` +
+                `em até ${codigo.segundos_restantes} s. Depois, chame wa_estado para conferir se conectou. Não chame wa_parear de novo.`,
             };
           }
-          await ctx.iniciarPareamento();
-          return { pareamento: "iniciado", frase: "Pareamento iniciado: o QR aparece no cartão." };
+          if (e?.situacao === "conectado") return { pareamento: "conectado", frase: "O WhatsApp já conectou. O envio de respostas começa desligado." };
+          if (e && ["parado", "expirado", "sessao_encerrada", "fechado"].includes(e.situacao)) {
+            throw new Error(`${e.motivo ?? "O pareamento parou."} Nada ficou salvo. Se o dono quiser tentar de novo, chame wa_parear.`);
+          }
+          return {
+            pareamento: "iniciado",
+            frase: "O pareamento começou, mas o código ainda não chegou. Chame wa_estado daqui a alguns segundos: ele traz o código, onde digitar e os segundos que faltam. Não chame wa_parear de novo.",
+          };
         },
+        edicao,
+        // O código vai ao Claude na resposta, mas não fica no registro de ações (só vale 5 minutos e só no celular do dono).
+        { semNoRegistro: ["codigo_de_pareamento"] },
       );
     },
   );
@@ -197,11 +254,10 @@ export function registrarEscritas(server: McpServer, ctx: Contexto): void {
         alvo: "este computador",
         detalhes: quer
           ? [
-              "Com o envio ligado, o Claude pode preparar respostas (também para os grupos escolhidos e para números novos), edições e exclusões; cada uma ainda precisa do seu sim no formulário dela. Reações saem direto (dá para desfazer).",
-              `No máximo ${limite} respostas por dia.`,
+              `O Claude passa a poder preparar respostas, edições e exclusões, cada uma com o seu sim; reações saem direto. No máximo ${limite} respostas por dia.`,
               "Aviso: responder por um cliente não oficial aumenta o risco de restrição do número.",
             ]
-          : ["Com o envio desligado, o Claude não prepara mais respostas, reações, edições nem exclusões. Ler continua igual."],
+          : ["O Claude deixa de preparar respostas, reações, edições e exclusões. Ler continua igual."],
         botao: quer ? "Ligar envio" : "Desligar envio",
       };
       return escrever("wa_envio", { ligar: quer }, previa, async (c) => {
@@ -257,27 +313,22 @@ export function registrarEscritas(server: McpServer, ctx: Contexto): void {
       }
       const participantes = e.grupo ? await participantesDoGrupo(ctx, banco, e.jid) : undefined;
       const nomeDoGrupo = e.grupo ? (e.nome ?? banco.cacheDeGrupos()?.grupos[e.jid]?.nome) : undefined;
-      const ultimas = mensagens.filter((m) => !m.de_mim).slice(-3).map((m) => ({ data: dataIso(m.ts), texto: descricaoCurta(m) }));
+      // 0.31.0, ticket 03: só a última recebida (a citada, quando há, toma o lugar dela no formulário).
+      const ultimas = mensagens.filter((m) => !m.de_mim).slice(-1).map((m) => ({ data: dataIso(m.ts), texto: descricaoCurta(m) }));
       const idPublico = banco.idPublico(e.jid);
       const previa: Previa = {
         tipo: "responder",
         titulo: "Responder no WhatsApp",
         alvo: alvoDe(banco, e),
+        para: paraDe(e),
         texto,
-        ...(e.grupo
-          ? {
-              destaque: `ENVIO PARA GRUPO: ${participantes ? `${participantes} participantes vão receber` : "todos os participantes vão receber (não consegui saber quantos)"} esta mensagem.`,
-            }
-          : {}),
+        ...(e.grupo ? { destaque: paraOGrupo(participantes, " esta mensagem") } : {}),
         conteudo_de_terceiros: {
           ...(e.nome ?? nomeDoGrupo ? { nome: (e.nome ?? nomeDoGrupo)! } : {}),
           ...(ultimas.length > 0 ? { ultimas_recebidas: ultimas } : {}),
           ...(citacao ? { citada: citacao.texto ? citacao.texto.slice(0, 500) : "[mensagem sem texto]" } : {}),
         },
-        detalhes: [
-          `Respostas hoje: ${hoje} de ${limite}.`,
-          "Antes de enviar, o WhatsApp mostra “digitando…” por 1 a 3 s. Você não aparece online.",
-        ],
+        detalhes: pertoDoLimite(hoje + 1, limite),
         botao: "Enviar",
       };
       const corpo: CorpoResposta = { jid: e.jid, texto, ...(citacao ? { citar: citacao } : {}) };
@@ -351,16 +402,11 @@ export function registrarEscritas(server: McpServer, ctx: Contexto): void {
         tipo: "enquete",
         titulo: "Mandar enquete no WhatsApp",
         alvo: alvoDe(banco, e),
+        para: paraDe(e),
         enquete: { pergunta, opcoes: [...opcoes], multipla },
-        ...(e.grupo
-          ? { destaque: `ENQUETE PARA GRUPO: ${participantes ? `${participantes} participantes vão receber` : "todos os participantes vão receber (não consegui saber quantos)"}.` }
-          : {}),
+        ...(e.grupo ? { destaque: paraOGrupo(participantes, "", "ENQUETE") } : {}),
         conteudo_de_terceiros: { ...(e.nome ?? nomeDoGrupo ? { nome: (e.nome ?? nomeDoGrupo)! } : {}) },
-        detalhes: [
-          `${multipla ? "Cada pessoa pode escolher mais de uma opção." : "Cada pessoa escolhe uma opção só."}`,
-          `Respostas hoje: ${hoje} de ${limite} (a enquete conta como uma).`,
-          "Antes de enviar, o WhatsApp mostra “digitando…” por 1 a 3 s. Você não aparece online.",
-        ],
+        detalhes: pertoDoLimite(hoje + 1, limite),
         botao: "Enviar enquete",
       };
       const corpo = { jid: e.jid, pergunta, opcoes: [...opcoes], multipla };
@@ -431,14 +477,15 @@ export function registrarEscritas(server: McpServer, ctx: Contexto): void {
         titulo: "Desconectar o WhatsApp deste computador",
         alvo: "este computador",
         irreversivel: true,
+        // 0.31.0, ticket 03: saíram a contagem de respostas de hoje (que continua valendo) e o modelo de transcrição (um
+        // arquivo público, que não é apagado): não mudam a decisão. Os avisos do que fica sem cifra continuam.
         detalhes: [
           ...(s ? [] : ["Aviso: o banco guardado está ilegível (a chave do cofre deste computador se perdeu (ou um arquivo foi alterado)). Apago tudo o que conseguir."]),
-          `Ação sem volta: apaga a sessão, ${oQue}, a lista de grupos escolhidos e a lista "nunca ler". O envio volta a desligado; a contagem de respostas de hoje continua valendo.`,
+          `Apaga a sessão, ${oQue}, a lista de grupos escolhidos e a lista "nunca ler". O envio volta a desligado.`,
           conectado ? "O aparelho sai da lista de Aparelhos conectados do celular." : "Aviso: o WhatsApp não está conectado agora; apago tudo aqui, e o aparelho pode continuar em Aparelhos conectados no celular (tire por lá).",
-          "Para usar de novo, será preciso parear (QR) outra vez.",
-          "Aviso: os arquivos abertos com wa_abrir_midia em Downloads/WhatsApp Claude (sem cifra) não são apagados; apague-os você, se quiser.",
-          "O modelo de transcrição (arquivo público, sem cifra, na subpasta modelos da pasta de dados) não é apagado; as transcrições guardadas com as mensagens são.",
-          ...(comSessaoDoRobo ? ["A conversa contínua do robô: apago também a transcrição da sessão atual, que o Claude Code guardou sem cifra em ~/.claude/projects. As sessões antigas (de \"nova conversa\" ou de 12 h sem mensagem) não são apagadas; apague-as você, se quiser."] : []),
+          "Para usar de novo, será preciso parear outra vez.",
+          "Aviso: os arquivos que você abriu, em Downloads/WhatsApp Claude (sem cifra), não são apagados; apague-os você, se quiser.",
+          ...(comSessaoDoRobo ? ["Aviso: apago a transcrição da sessão atual do robô, que o Claude Code guardou sem cifra em ~/.claude/projects, mas não as sessões antigas; apague-as você, se quiser."] : []),
         ],
         botao: "Desconectar e apagar",
       };
