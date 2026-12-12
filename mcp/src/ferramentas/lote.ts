@@ -19,7 +19,7 @@ import type { EdicaoDeTexto, LeituraDoFormulario, Previa } from "../confirmacao.
 import type { Contexto } from "../contexto.ts";
 import { ehGrupo } from "../jid.ts";
 import { marcaDoRascunho } from "../jeito.ts";
-import { pedidoAberto } from "../escrita.ts";
+import { pedidoAberto, umaLinha } from "../escrita.ts";
 import { registrarEscrita } from "../respostas.ts";
 import type { Citacao } from "../transporte.ts";
 import { alvoDe, ENVIO_DESLIGADO, LIMITE_DO_TEXTO, paraDe, paraOGrupo, participanteDe, participantesDoGrupo, pertoDoLimite, resolverParaEscrever, validarTexto } from "./escrita.ts";
@@ -217,11 +217,19 @@ export function registrarLote(server: McpServer, ctx: Contexto): void {
 
       // 0.27.0, ticket 03: o formulário do app. Esquema plano (o SDK não agrupa): por conversa, a caixa `enviar_N`, marcada,
       // e um campo por mensagem, preenchido (`texto_N`; `texto_N_K` quando a conversa tem mais de uma). Os títulos dizem de
-      // que conversa é cada campo pelo número formatado ou "grupo" (0.31.0: sem o id), que o servidor monta (nunca o nome que a pessoa escolheu, que é dado de
-      // terceiro e fica no corpo). A volta vira a mesma decisão canônica do formulário ({ enviar, mensagens }), e o
+      // que conversa é cada campo pelo número formatado ou "grupo" (0.31.0: sem o id), que o servidor monta; só a conversa sem
+      // número leva o nome que a pessoa escolheu (dado de terceiro), numa linha e entre aspas (0.31.0, revisão). A volta vira a mesma decisão canônica do formulário ({ enviar, mensagens }), e o
       // `comTexto` confere o resto (número de mensagens, tamanho, vazio).
       const formulario: NonNullable<EdicaoDeTexto<CorpoDoLote>["formulario"]> = {
-        campos: camposDoLote(corpoItens.map((item, i) => ({ rotulo: fixos[i]!.para?.grupo ? "grupo" : (fixos[i]!.para?.numero ?? "sem número"), propostas: item.propostas }))),
+        campos: camposDoLote(
+          corpoItens.map((item, i) => {
+            // 0.31.0, revisão: a conversa sem número (só o LID) leva o nome, numa linha e entre aspas (é dado de terceiro),
+            // para duas delas no mesmo lote não ficarem iguais no título do campo.
+            const nome = deTerceiros[i]?.nome?.trim();
+            const semNumero = nome ? `“${umaLinha(nome, 40)}”, sem número` : "sem número";
+            return { rotulo: fixos[i]!.para?.grupo ? "grupo" : (fixos[i]!.para?.numero ?? semNumero), propostas: item.propostas };
+          }),
+        ),
         ler: (campos): LeituraDoFormulario => {
           const enviar: boolean[] = [];
           const finais: string[][] = [];

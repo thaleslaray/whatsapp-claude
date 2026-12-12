@@ -4,7 +4,7 @@
 
 **Seu Claude lendo o seu WhatsApp e deixando as respostas prontas. Nada sai para outra pessoa sem o seu sim.**
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.31.1-blue)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.31.2-blue)](CHANGELOG.md)
 [![Claude Desktop](https://img.shields.io/badge/Claude%20Desktop-extens%C3%A3o%20.mcpb-d97757)](#instalação-manual)
 [![Sistemas](https://img.shields.io/badge/sistemas-macOS%20e%20Windows-lightgrey)](#compatibilidade)
 [![Cliente não oficial](https://img.shields.io/badge/WhatsApp-cliente%20n%C3%A3o%20oficial-orange)](#aviso-de-risco)

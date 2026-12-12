@@ -2,6 +2,11 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.31.2 (12/12/2026)
+
+- O formulário de editar mensagem volta a dizer até que horas o WhatsApp deixa editar (15 minutos depois do envio), já que o formulário fica aberto 30 minutos.
+- No envio em lote, a conversa sem número conhecido aparece com o nome (entre aspas) no título dos campos, em vez de só "sem número".
+
 ## 0.31.1 (11/12/2026)
 
 - Teste da figurinha passa também no Linux (a release automática da 0.31.0 parou nele). A extensão não mudou desde a 0.31.0.

@@ -37,7 +37,7 @@ describe("mcpb/manifest.json", () => {
   });
 
   it("a versão é a mesma no manifest, no package.json (e no lock) e no versao.ts", () => {
-    assert.equal(manifesto.version, "0.31.1");
+    assert.equal(manifesto.version, "0.31.2");
     assert.equal(pacote.version, manifesto.version);
     assert.equal(bloqueio.version, manifesto.version);
     assert.equal(bloqueio.packages[""].version, manifesto.version);

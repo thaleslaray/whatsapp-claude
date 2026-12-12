@@ -287,8 +287,12 @@ export function registrarMaisEscritas(server: McpServer, ctx: Contexto): void {
         mensagem_atual: { texto: m.texto, data: dataIso(m.ts) },
         texto,
         ...(e.nome ? { conteudo_de_terceiros: { nome: e.nome } } : {}),
-        // 0.31.0, ticket 03: saiu a hora-limite da edição (15 minutos do WhatsApp): o sim depois dela é recusado e nada muda.
-        detalhes: ["Quem recebeu vê a mensagem trocada, com a marca “editada”."],
+        // 0.31.0, revisão: a hora-limite volta, como aviso. O formulário vale 30 minutos, mas o WhatsApp só deixa editar
+        // até 15 minutos depois do envio: o sim depois dela é recusado e nada muda.
+        detalhes: [
+          "Quem recebeu vê a mensagem trocada, com a marca “editada”.",
+          `Aviso: o WhatsApp só deixa editar até as ${new Date(m.ts + JANELA_DA_EDICAO_MS).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (15 minutos depois do envio); responda antes disso.`,
+        ],
         botao: "Editar",
       };
       const corpo: CorpoEdicao = { jid: e.jid, id: m.id, texto };

@@ -1259,3 +1259,7 @@ Pedido do dono em 11/12/2026: "esse lance de app… ficou muito pesado, não gos
 ## 0.31.1: release no Linux
 
 A release automática da 0.31.0 parou num teste da figurinha, que exigia uma quebra de linha depois da linha "Arquivo:" do formulário. No Mac vem mais um aviso depois dela; no Linux do GitHub o formulário termina ali. O teste passou a aceitar os dois. A extensão é a mesma da 0.31.0.
+
+## 0.31.2: dois ajustes da revisão
+
+A revisão do código da 0.31 achou dois pontos nos formulários: o de editar mensagem não dizia mais a hora-limite da edição (o WhatsApp só deixa editar 15 minutos depois do envio, e o formulário agora fica aberto 30), e no lote duas conversas sem número ficavam com o mesmo título "sem número". O primeiro voltou como aviso com a hora; no segundo, o título leva o nome da conversa, numa linha e entre aspas.
