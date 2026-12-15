@@ -1,0 +1,18 @@
+{
+  "description": "WhatsApp pessoal: as leituras do WhatsApp (lista em leituras.json, gerada pelo build) rodam sem pedir permissão; mandar, editar, apagar e o resto seguem a regra normal do Claude Code.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__(plugin_whatsapp-pessoal_whatsapp|whatsapp|WhatsApp_pessoal)__wa_",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/liberar-leituras.mjs"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

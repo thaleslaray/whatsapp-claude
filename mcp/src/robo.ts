@@ -79,11 +79,28 @@ export function limparPastasDeTurnosAntigas(agora: number, o: { pasta?: string; 
 export const NOME_NO_TURNO = "wa";
 
 /**
- * 0.28.1: o nome que o README ensina para ligar a extensão na configuração geral do Claude Code (`claude mcp add-json --scope user
+ * 0.28.1: o nome que o README ensinava (até a 0.31) para ligar a extensão na configuração geral do Claude Code (`claude mcp add-json --scope user
  * whatsapp ...`, o jeito de confirmar pela aba Code). O turno principal bloqueia esse nome SEMPRE, mesmo que a leitura do
  * `~/.claude.json` falhe (o Claude Code reescreve o arquivo o tempo todo); os outros nomes são achados na configuração.
  */
 export const NOME_NA_CONFIGURACAO_GERAL = "whatsapp";
+
+/**
+ * 0.32.0: o servidor do plugin do Claude Code (`plugin/.claude-plugin/plugin.json`: plugin `whatsapp-pessoal`, servidor `whatsapp`).
+ * O Claude Code chama as ferramentas dele de `mcp__plugin_whatsapp-pessoal_whatsapp__wa_…`, seja qual for o marketplace. O turno
+ * principal carrega os plugins do dono (`--setting-sources user,project,local`), então bloqueia esse servidor inteiro, SEMPRE, como a
+ * cópia da configuração geral. Os turnos fechados não carregam plugin (sem as configurações do dono e com `--strict-mcp-config`).
+ */
+export const NOME_DO_SERVIDOR_DO_PLUGIN = "plugin_whatsapp-pessoal_whatsapp";
+
+/**
+ * 0.32.0, ticket 02: a extensão `.mcpb` do Claude Desktop, vista de dentro da aba Code. O Desktop entrega a extensão à sessão com o
+ * nome de exibição do manifest ("WhatsApp pessoal"), e o Claude Code troca o que não é letra, número, `_` ou `-` por `_`: as
+ * ferramentas chegam como `mcp__WhatsApp_pessoal__wa_…` (medido nas sessões da aba Code do dono, docs/decisoes.md). O `claude -p`
+ * do turno não recebe extensão do Desktop; o principal nega o nome inteiro mesmo assim, como os outros dois, porque o gancho das
+ * leituras do plugin cobre os três.
+ */
+export const NOME_DA_EXTENSAO_NA_ABA_CODE = "WhatsApp_pessoal";
 
 /**
  * As únicas ferramentas que o turno pode usar: leitura, memória e a de responder ao dono. wa_abrir_midia (grava arquivo
@@ -483,7 +500,8 @@ export function argumentosDoTurno(opcoes: { configMcp: string; registradas: Iter
       "--disallowedTools",
       ...negadas.map(nomeNoTurno),
       // 0.28.1: a cópia da configuração geral (o nome do README, sempre) e as achadas na configuração do dono, inteiras.
-      ...[...new Set([NOME_NA_CONFIGURACAO_GERAL, ...(opcoes.desligar ?? [])])].map((n) => `mcp__${n}`),
+      // 0.32.0: e o servidor do plugin, sempre (ticket 02: e a extensão do Desktop, pelo nome da aba Code).
+      ...[...new Set([NOME_NA_CONFIGURACAO_GERAL, NOME_DO_SERVIDOR_DO_PLUGIN, NOME_DA_EXTENSAO_NA_ABA_CODE, ...(opcoes.desligar ?? [])])].map((n) => `mcp__${n}`),
       // Sem terminal para o dono responder, a caixa de pergunta não funciona: a pergunta vira texto (ver as instruções).
       "AskUserQuestion",
     ];

@@ -1,0 +1,149 @@
+{
+  "name": "whatsapp-pessoal",
+  "displayName": "WhatsApp pessoal",
+  "version": "0.32.0",
+  "description": "O Claude lê o seu WhatsApp pessoal, deixa a resposta pronta e, onde você liberar, atende clientes e grupos. Nada sai para outra pessoa sem o seu sim ou liberação. Cliente não oficial.",
+  "author": {
+    "name": "Thales Laray",
+    "url": "https://thaleslaray.com.br"
+  },
+  "homepage": "https://github.com/thaleslaray/whatsapp-claude",
+  "repository": "https://github.com/thaleslaray/whatsapp-claude.git",
+  "license": "MIT",
+  "keywords": [
+    "whatsapp",
+    "mensagens",
+    "grupos",
+    "atendimento",
+    "transcricao"
+  ],
+  "userConfig": {
+    "WA_LIMITE_DIARIO": {
+      "type": "number",
+      "title": "Limite de respostas por dia",
+      "description": "Quantas mensagens o Claude pode enviar por dia, depois do seu sim (respostas e conversas novas somadas). De 1 a 200; o padrão é 30.",
+      "default": 30,
+      "min": 1,
+      "max": 200,
+      "required": false
+    },
+    "WA_LIMITE_NOVAS_CONVERSAS": {
+      "type": "number",
+      "title": "Conversas novas por dia",
+      "description": "Quantas conversas novas (com números que nunca falaram com você) o Claude pode começar por dia, depois do seu sim. De 0 a 20; o padrão é 5; 0 desliga. Começar conversa com desconhecidos é o que mais leva a banimento.",
+      "default": 5,
+      "min": 0,
+      "max": 20,
+      "required": false
+    },
+    "WA_IDIOMA_TRANSCRICAO": {
+      "type": "string",
+      "title": "Idioma da transcricao",
+      "description": "Em que idioma os áudios são transcritos (neste computador): pt, en, es ou auto (o motor descobre sozinho). O padrão é pt.",
+      "default": "pt",
+      "required": false
+    },
+    "WA_PEDIDOS_DE_HISTORICO_POR_DIA": {
+      "type": "number",
+      "title": "Pedidos de historico por dia",
+      "description": "Quantas vezes por dia o Claude pode pedir ao celular mensagens mais antigas de uma conversa (até 50 por pedido). De 1 a 500; o padrão é 30. Suba só de propósito, para encher um grupo de histórico: pedidos demais em pouco tempo podem chamar a atenção do WhatsApp.",
+      "default": 30,
+      "min": 1,
+      "max": 500,
+      "required": false
+    },
+    "WA_CAMINHO_DO_CLAUDE": {
+      "type": "string",
+      "title": "Caminho do Claude Code",
+      "description": "Onde está o Claude Code neste computador, para o robô do WhatsApp responder pela sua assinatura. Deixe em branco para o servidor procurar sozinho (PATH, ~/.local/bin e outros lugares comuns).",
+      "required": false
+    },
+    "WA_PASTA_DO_ROBO": {
+      "type": "directory",
+      "title": "Pasta do robô",
+      "description": "A pasta onde o robô trabalha quando você pede pelo WhatsApp (conversa com você mesmo e agendas): ele abre o Claude Code ali e segue as regras do projeto dessa pasta (CLAUDE.md, AGENTS.md, .claude). Deixe em branco para usar a sua pasta de usuário. Se a pasta não existir, o robô usa a pasta de usuário e avisa você uma vez por dia.",
+      "required": false
+    },
+    "WA_HORAS_DE_SILENCIO": {
+      "type": "string",
+      "title": "Horas de silencio dos avisos",
+      "description": "Entre que horas o robô não manda avisos por conta própria (o que aparecer nelas fica guardado e chega junto depois), no relógio deste computador. Escreva assim: 22-8. Use nenhum para não ter silêncio. O padrão é 22-8. O alerta de restrição da conta avisa sempre.",
+      "default": "22-8",
+      "required": false
+    },
+    "WA_LIMITE_DE_AVISOS": {
+      "type": "number",
+      "title": "Avisos por dia",
+      "description": "Quantos avisos o robô pode mandar por conta própria em um dia (os guardados no silêncio chegam juntos e contam como um). De 0 a 50; o padrão é 5; 0 desliga os avisos comuns. O alerta de restrição da conta avisa sempre.",
+      "default": 5,
+      "min": 0,
+      "max": 50,
+      "required": false
+    },
+    "WA_HORAS_PARA_COBRAR": {
+      "type": "number",
+      "title": "Horas para cobrar resposta",
+      "description": "Depois de quantas horas uma mensagem sua, lida e sem resposta, numa conversa marcada para cobrar, vira aviso. De 1 a 720; o padrão é 24.",
+      "default": 24,
+      "min": 1,
+      "max": 720,
+      "required": false
+    },
+    "WA_REGUA_DE_CERTEZA": {
+      "type": "number",
+      "title": "Regua de certeza do atendente",
+      "description": "Nas conversas em modo automático, o atendente responde direto quando a nota de certeza dele (0 a 100) é igual ou maior que este valor; abaixo disso, manda um rascunho para você aprovar. De 1 a 100; o padrão é 85.",
+      "default": 85,
+      "min": 1,
+      "max": 100,
+      "required": false
+    },
+    "WA_ATENDER_DESCONHECIDOS": {
+      "type": "boolean",
+      "title": "Atender quem nao esta nos contatos",
+      "description": "Desligado por padrao. Ligado, o atendente tambem atende quem nao esta nos seus contatos e escreveu primeiro (sempre comeca em rascunho, e so se voce nunca tiver escrito para a pessoa). Familia, amigos e grupos nunca entram por acaso.",
+      "default": false,
+      "required": false
+    },
+    "WA_LIMITE_NOVAS_ATENDIDAS": {
+      "type": "number",
+      "title": "Conversas novas atendidas por dia",
+      "description": "Quantas conversas novas o atendente pode comecar a atender por dia. Acima disso, a conversa fica para voce e voce recebe um aviso. De 0 a 30; o padrao e 30.",
+      "default": 30,
+      "min": 0,
+      "max": 30,
+      "required": false
+    },
+    "WA_PROTOCOLO": {
+      "type": "string",
+      "title": "Protocolo MCP (avancado)",
+      "description": "Em branco (o padrão), a extensão fala as duas versões do protocolo, a de 2025 e a de 2026: o Claude Desktop usa a de 2026, em que o formulário de confirmação foi provado. Escreva 2025 para voltar a falar só a de 2025 (o padrão até a 0.26), se o formulário der problema.",
+      "default": "",
+      "required": false
+    }
+  },
+  "mcpServers": {
+    "whatsapp": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/index.mjs"
+      ],
+      "env": {
+        "WA_LIMITE_DIARIO": "${user_config.WA_LIMITE_DIARIO}",
+        "WA_LIMITE_NOVAS_CONVERSAS": "${user_config.WA_LIMITE_NOVAS_CONVERSAS}",
+        "WA_IDIOMA_TRANSCRICAO": "${user_config.WA_IDIOMA_TRANSCRICAO}",
+        "WA_PEDIDOS_DE_HISTORICO_POR_DIA": "${user_config.WA_PEDIDOS_DE_HISTORICO_POR_DIA}",
+        "WA_CAMINHO_DO_CLAUDE": "${user_config.WA_CAMINHO_DO_CLAUDE}",
+        "WA_HORAS_DE_SILENCIO": "${user_config.WA_HORAS_DE_SILENCIO}",
+        "WA_LIMITE_DE_AVISOS": "${user_config.WA_LIMITE_DE_AVISOS}",
+        "WA_HORAS_PARA_COBRAR": "${user_config.WA_HORAS_PARA_COBRAR}",
+        "WA_REGUA_DE_CERTEZA": "${user_config.WA_REGUA_DE_CERTEZA}",
+        "WA_ATENDER_DESCONHECIDOS": "${user_config.WA_ATENDER_DESCONHECIDOS}",
+        "WA_LIMITE_NOVAS_ATENDIDAS": "${user_config.WA_LIMITE_NOVAS_ATENDIDAS}",
+        "WA_PASTA_DO_ROBO": "${user_config.WA_PASTA_DO_ROBO}",
+        "WA_PROTOCOLO": "${user_config.WA_PROTOCOLO}",
+        "WA_INSTALACAO": "plugin"
+      }
+    }
+  }
+}

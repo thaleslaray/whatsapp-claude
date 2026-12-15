@@ -196,6 +196,11 @@ export function ehExtensao(env: Ambiente = process.env): boolean {
   return lerCampo(env, "WA_INSTALACAO").toLowerCase() === "extensao";
 }
 
+/** 0.32.0: a instalação é o plugin do Claude Code? O plugin.json define `WA_INSTALACAO=plugin`. */
+export function ehPlugin(env: Ambiente = process.env): boolean {
+  return lerCampo(env, "WA_INSTALACAO").toLowerCase() === "plugin";
+}
+
 /**
  * 0.7.5: `WA_SEM_ON_DEMAND_READY=1` desliga a declaração de "pronto para histórico sob demanda" no registro do
  * aparelho (registro-do-aparelho.ts). Variável de ambiente só, sem campo na extensão.

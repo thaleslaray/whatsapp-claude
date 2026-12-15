@@ -350,10 +350,19 @@ const COMANDO_DO_README =
   `claude mcp add-json --scope user whatsapp '{"type":"stdio","command":"node","args":["<pasta da extensão>/server/index.mjs"],"env":{"WA_INSTALACAO":"extensao","WA_PASTA_DO_ROBO":"<pasta do robô>"}}'`;
 
 describe("textos da 0.28.1", () => {
-  it("README: a aba Code confirma pela extensão ligada também na configuração geral, com o comando exato e a pasta padrão no Mac", () => {
+  // 0.32.0, ticket 04: o plugin do Claude Code substitui a cópia ligada à mão. O README não ensina mais o comando: a seção antiga
+  // ("Confirmar pela aba Code") virou a migração, e quem usava o comando tem a cópia antiga tirada pela skill Primeiros passos.
+  it("README (0.32.0): o comando antigo não é mais ensinado; a migração diz que a skill Primeiros passos tira a cópia antiga", () => {
     const readme = readFileSync(join(raiz, "README.md"), "utf8");
-    assert.ok(readme.includes(COMANDO_DO_README), "o comando exato");
-    assert.ok(readme.includes("~/Library/Application Support/Claude/Claude Extensions/local.mcpb.thales-laray.whatsapp-pessoal"), "a pasta padrão da extensão no Mac");
+    assert.ok(!readme.includes(COMANDO_DO_README), "o comando exato não é mais ensinado");
+    assert.ok(!readme.includes("### Confirmar pela aba Code"), "a seção antiga virou a migração");
+    const inicio = readme.indexOf("### Se você usava o comando antigo (migração)");
+    assert.ok(inicio > 0, "sem a seção da migração");
+    const migracao = readme.slice(inicio, readme.indexOf("\n### ", inicio + 10));
+    assert.match(migracao, /claude mcp add-json --scope user whatsapp/, "diz qual era o comando antigo");
+    assert.match(migracao, /se você usava o comando antigo, a skill Primeiros passos tira a cópia antiga/);
+    assert.match(migracao, /claude mcp remove whatsapp -s user/);
+    assert.match(migracao, /login continuam valendo/);
     assert.match(readme, /não aparecem/);
   });
 

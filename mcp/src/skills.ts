@@ -5,6 +5,9 @@
 //   é sempre o que o manifesto (SHA-256) promete.
 // - A skill é só leitura de arquivo do pacote: a cópia que o cliente abriu serve direto, sem canal, seja dona ou leitora.
 // - As cópias de um turno do robô (`WA_SO_LEITOR=1` ou `WA_TOKEN_DO_TURNO`) não servem skill nenhuma: o turno não ganha nada.
+// - 0.32.0: a cópia do plugin do Claude Code (`WA_INSTALACAO=plugin`) também não: o plugin traz as skills dele (plugin/skills/,
+//   `whatsapp-pessoal:primeiros-passos`), e a doc do Claude Code avisa que a mesma skill no plugin e no servidor aparece duas
+//   vezes. A extensão (`.mcpb`) e a cópia `whatsapp` continuam servindo.
 // - Medição (sem conteúdo): cada `skills/list` e cada leitura de um arquivo `skill://` viram uma linha na caixa-preta (nome da
 //   skill; a versão já vai em toda linha) e somam no arquivo `uso-das-skills.json` da pasta de logs, o mesmo para todas as
 //   cópias deste computador (a do Claude Desktop e a do Claude Code), que soma entre reinícios. O `wa_estado` lê esse arquivo.
@@ -14,7 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SkillsExtension, skillEntry, type Skill, type SkillSource } from "@modelcontextprotocol/server/ext/skills";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { soLeitor, tokenDoTurno, type Ambiente } from "./config.ts";
+import { ehPlugin, soLeitor, tokenDoTurno, type Ambiente } from "./config.ts";
 import { protegerPermissao } from "./pasta.ts";
 
 /** O limite do Claude Code para skill de servidor: 100 KB por arquivo e 400 KB por skill. */
@@ -124,9 +127,12 @@ export class SkillsDaExtensao {
   }
 }
 
-/** As skills do pacote, ou nenhuma (cópia de turno, pasta que não existe ou skill acima do limite: a extensão sobe sem skill). */
+/**
+ * As skills do pacote, ou nenhuma (cópia de turno, cópia do plugin, pasta que não existe ou skill acima do limite: a extensão sobe
+ * sem skill).
+ */
 export function skillsDoPacote(medir: (m: Medicao) => void, opcoes: { env?: Ambiente; pasta?: string } = {}): SkillsDaExtensao | undefined {
-  if (copiaDeTurno(opcoes.env)) return undefined;
+  if (copiaDeTurno(opcoes.env) || ehPlugin(opcoes.env)) return undefined;
   const pasta = opcoes.pasta ?? pastaDasSkillsDoPacote();
   if (!pasta || !existsSync(pasta)) return undefined;
   try {

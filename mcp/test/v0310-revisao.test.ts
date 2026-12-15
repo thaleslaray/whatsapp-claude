@@ -115,7 +115,7 @@ describe("R3: os textos fora do código falam da 0.31.0", () => {
     const roteiro = ler("docs/roteiro-de-teste.md");
     const secao = roteiro.slice(roteiro.indexOf("## 15. A 0.31.0"));
     assert.ok(roteiro.includes("## 15. A 0.31.0"), "sem a seção 15");
-    for (const trecho of [/código de 8 letras/, /Formulário enxuto/, /30 minutos/, /Baileys 7\.2\.1/, /celular notifica/, /Instalar o pacote 0\.31\.\d/]) {
+    for (const trecho of [/código de 8 letras/, /Formulário enxuto/, /30 minutos/, /Baileys 7\.2\.1/, /celular notifica/, /Instalar o pacote 0\.3\d\.\d/]) {
       assert.match(trecho.source.startsWith("Instalar") ? roteiro : secao, trecho);
     }
   });

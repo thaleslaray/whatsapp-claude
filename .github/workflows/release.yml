@@ -1,5 +1,7 @@
 # Release automática: a marca de versão (vX.Y.Z) chega ao repositório público e este fluxo testa, gera os anexos
 # (pacote da extensão, resumo de conferência e skill) e cria a release com a seção da versão do CHANGELOG.
+# Desde a 0.32.0, o repositório também é o marketplace do plugin do Claude Code (.claude-plugin/ e plugin/, com o servidor
+# pronto versionado pela publicação): a release confere que a versão do plugin é a mesma do manifest e da marca.
 name: Release
 
 on:
@@ -22,13 +24,25 @@ jobs:
           cache: npm
           cache-dependency-path: mcp/package-lock.json
 
-      - name: Versão da marca igual à do pacote
+      - name: Versão da marca igual à do pacote e à do plugin
         run: |
           marca="${GITHUB_REF_NAME#v}"
           manifest="$(node -p "require('./mcp/mcpb/manifest.json').version")"
-          echo "marca=$marca manifest=$manifest"
+          plugin="$(node -p "require('./plugin/.claude-plugin/plugin.json').version")"
+          echo "marca=$marca manifest=$manifest plugin=$plugin"
           if [ "$marca" != "$manifest" ]; then
             echo "::error::A marca $GITHUB_REF_NAME não bate com a versão do manifest ($manifest)."
+            exit 1
+          fi
+          if [ "$plugin" != "$manifest" ]; then
+            echo "::error::A versão do plugin ($plugin, plugin/.claude-plugin/plugin.json) não bate com a do manifest ($manifest)."
+            exit 1
+          fi
+
+      - name: O plugin traz o servidor pronto
+        run: |
+          if [ ! -s plugin/server/index.mjs ]; then
+            echo "::error::Falta plugin/server/index.mjs: a publicação tem de versionar o servidor pronto do plugin."
             exit 1
           fi
 

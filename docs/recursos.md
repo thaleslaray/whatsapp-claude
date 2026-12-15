@@ -10,6 +10,7 @@ Referência completa do WhatsApp + Claude: cada pedido, o robô, o pareamento e 
 - [O que é para você nos grupos](#o-que-é-para-você-nos-grupos-0300)
 - [O formulário de confirmação](#o-formulário-de-confirmação)
 - [Primeiros passos](#primeiros-passos-a-skill-que-guia-o-aluno-0290)
+- [O plugin do Claude Code](#o-plugin-do-claude-code-0320)
 - [Parear](#parear)
 - [Limites e detalhes](#limites-e-detalhes)
 
@@ -20,7 +21,7 @@ Referência completa do WhatsApp + Claude: cada pedido, o robô, o pareamento e 
 Depois de instalado, é só conversar com o Claude do seu jeito. Não precisa saber o nome das ferramentas: as frases abaixo são exemplos. Nas tabelas, a coluna **Seu sim** diz o que acontece antes da ação ir para o WhatsApp:
 - **Sim:** a ação só vai depois que você aceita no formulário do Claude Desktop (desde a 0.27.0; veja [O formulário de confirmação](#o-formulário-de-confirmação)).
 - **Direto:** vale na hora e fica registrada.
-- **Leitura:** só lê, não muda nada fora do seu computador.
+- **Leitura:** só lê, não muda nada fora do seu computador. Na aba Code, desde a 0.32.0, as leituras do WhatsApp rodam sem pedir a permissão do Claude Code (veja [O plugin do Claude Code](#o-plugin-do-claude-code-0320)).
 
 ### Parear e controlar o envio
 
@@ -246,17 +247,29 @@ Desde a 0.27.0, toda ação marcada com "Sim" abre o formulário do próprio Cla
 
 ### Primeiros passos: a skill que guia o aluno (0.29.0)
 
-A extensão entrega uma skill, `primeiros-passos`, para quem acabou de instalar e não sabe por onde começar. Ela vem dentro do pacote e chega pelo próprio MCP (a extensão de skills do protocolo): não precisa instalar nada à parte.
+A extensão entrega uma skill, `primeiros-passos`, para quem acabou de instalar e não sabe por onde começar. Ela vem dentro do pacote e chega pelo próprio MCP (a extensão de skills do protocolo): não precisa instalar nada à parte. Desde a 0.32.0, o plugin do Claude Code traz a mesma skill, como `whatsapp-pessoal:primeiros-passos`, junto com a `whatsapp-pessoal:rotinas-whatsapp`; o servidor do plugin não a serve pelo MCP, para ela não aparecer duas vezes.
 
-- **Como usar:** numa sessão da aba Code (ou do Claude Code no terminal), digite `/` e procure a skill do WhatsApp (aparece como `whatsapp:primeiros-passos`, com o nome que a extensão tem na configuração do Claude Code), ou peça do seu jeito: "me ajuda a começar com o WhatsApp", "como configuro o WhatsApp", "primeiros passos" ou "o que faço depois de instalar". O Claude Code pode pedir a sua aprovação para carregar a skill, porque ela vem de um servidor.
-- **O que ela faz:** lê o estado da extensão primeiro e começa pelo primeiro passo que falta, sem repetir o que já está feito. Os passos: ligar a extensão no Claude Code ([Confirmar pela aba Code](../README.md#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281), no README), parear pelo código, escolher os grupos, ligar o envio, mandar uma resposta de teste para o seu próprio número, o robô (opcional, com o aviso do acesso total e do risco de texto de fora) e os primeiros pedidos. Cada passo diz como conferir pelo estado.
+- **Como usar:** numa sessão da aba Code (ou do Claude Code no terminal), digite `/` e procure a skill do WhatsApp (pelo plugin, aparece como `whatsapp-pessoal:primeiros-passos`; pela cópia antiga, como `whatsapp:primeiros-passos`, com o nome que ela tem na configuração do Claude Code), ou peça do seu jeito: "me ajuda a começar com o WhatsApp", "como configuro o WhatsApp", "primeiros passos" ou "o que faço depois de instalar". O Claude Code pode pedir a sua aprovação para carregar a skill, porque ela vem de um servidor.
+- **O que ela faz:** lê o estado da extensão primeiro e começa pelo primeiro passo que falta, sem repetir o que já está feito. Os passos: instalar o plugin ([Pelo plugin do Claude Code](../README.md#pelo-plugin-do-claude-code-0320), no README), ligar a atualização automática, as leituras liberadas e o envio com o sim, tirar a cópia antiga (se você usava o comando antigo), parear pelo código, escolher os grupos, ligar o envio, mandar uma resposta de teste para o seu próprio número, o robô (opcional, com o aviso do acesso total e do risco de texto de fora) e os primeiros pedidos. Cada passo diz como conferir pelo estado.
 - **Nada muda sem você:** a skill não confirma nada por você. Ligar o envio, incluir grupo, mandar mensagem e ligar o robô continuam passando pelo formulário, e o pareamento também (0.31.0).
-- **Onde aparece:** só quando a extensão é aberta pelo Claude Code ([Confirmar pela aba Code](../README.md#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281), no README). Aberta pelo Claude Desktop, ela não aparece, como o formulário. O robô também não usa a skill.
+- **Onde aparece:** no plugin do Claude Code ([Pelo plugin do Claude Code](../README.md#pelo-plugin-do-claude-code-0320), no README), como `whatsapp-pessoal:primeiros-passos`, e quando a extensão é aberta pelo Claude Code. Aberta pelo Claude Desktop, ela não aparece, como o formulário. O robô também não usa a skill.
 - **Medição, só neste computador:** cada vez que a lista de skills é pedida e cada vez que a skill é lida, a extensão anota, sem conteúdo, só o nome da skill e a versão (na caixa-preta e no arquivo `uso-das-skills.json` da pasta de logs). O estado mostra o total em `skills`: `lista_pedida`, `lida` e `ultima_leitura`. Nada disso sai do computador.
+
+### O plugin do Claude Code (0.32.0)
+
+Desde a 0.32.0, o jeito principal de usar o WhatsApp na aba Code é o plugin `whatsapp-pessoal`, do marketplace `thaleslaray/whatsapp-claude` (o próprio repositório). Ele traz o mesmo servidor da extensão `.mcpb`, o formulário do seu sim, as skills `whatsapp-pessoal:primeiros-passos` e `whatsapp-pessoal:rotinas-whatsapp` e uma regra que libera as leituras. Como instalar: [Pelo plugin do Claude Code](../README.md#pelo-plugin-do-claude-code-0320), no README.
+
+- **Instalar, uma vez:** `/plugin marketplace add thaleslaray/whatsapp-claude` e `/plugin install whatsapp-pessoal@whatsapp-claude`, na aba Code, sem comando de terminal. Precisa do Node 22 ou mais novo no computador: o plugin usa o `node` que já está instalado.
+- **Atualização automática:** num marketplace que não é da Anthropic, ela começa desligada. Ligue uma vez (`/plugin`, aba **Marketplaces**, `whatsapp-claude`; ou deixe a skill Primeiros passos gravar `"autoUpdate": true` nas suas configurações, com o seu sim). Depois, a versão nova chega sozinha, depois da primeira mensagem de uma sessão, e o Claude Code avisa `Plugin updated: whatsapp-pessoal · Run /reload-plugins to apply`.
+- **As leituras sem pedir permissão:** o plugin traz um gancho do Claude Code que libera só as ferramentas de leitura: o estado, listar e ler conversas, buscar, listar os grupos, a memória, o seu jeito (e os exemplos, as respostas parecidas, a conferência e as edições dos rascunhos), as agendas, as fichas e as novidades dos grupos de insight. A lista sai do próprio código, das ferramentas marcadas como só leitura, e um teste confere. Mandar, editar, apagar e todo o resto continuam pedindo a permissão do Claude Code e, depois, o seu sim no formulário. O gancho vale também para a cópia antiga (`whatsapp`) e para a extensão do Desktop vista na aba Code, nunca para outro programa. Abrir mídia, transcrever, pedir histórico ao celular e atualizar os contatos não entram (falam com o celular ou gravam arquivo): pedem a permissão.
+- **A cópia antiga:** quem ligou a extensão na aba Code com o comando `claude mcp add-json` (até a 0.31) tem uma cópia `whatsapp` que sobra. A skill Primeiros passos confere que é a do WhatsApp pessoal e, com o seu sim, tira (`claude mcp remove whatsapp -s user`). Ela também ensina a desativar a extensão do Desktop, se você não usa o WhatsApp na conversa comum. As conversas guardadas, a memória e o login ficam na pasta do sistema, fora da instalação, e continuam valendo.
+- **Juntos:** o plugin, a cópia antiga e a extensão podem ficar ligados ao mesmo tempo. A conexão com o WhatsApp continua uma só: a primeira cópia que abre fica com ela, e as outras falam por ela.
+- **As opções:** os mesmos campos da extensão (limites, pasta do robô, caminho do Claude, silêncio, avisos, régua, idioma, protocolo), com os mesmos padrões, em `/plugin`, aba **Installed**, `whatsapp-pessoal`, **Configure**.
+- **O robô:** ligado, ele responde enquanto houver uma sessão do Claude Code com o plugin aberta (ou o Claude Desktop aberto, com a extensão). Os turnos do robô não usam o plugin: o principal nega o WhatsApp do plugin, da cópia antiga e da extensão, e os turnos fechados nem carregam plugin.
 
 ## Parear
 
-Desde a 0.31.0, o pareamento é só pelo **código de 8 letras**, digitado no celular. Ele é feito na **aba Code**, pela cópia da extensão ligada também no Claude Code ([Confirmar pela aba Code](../README.md#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281), no README), como as outras ações com formulário.
+Desde a 0.31.0, o pareamento é só pelo **código de 8 letras**, digitado no celular. Ele é feito na **aba Code**, pelo plugin do Claude Code ([Pelo plugin do Claude Code](../README.md#pelo-plugin-do-claude-code-0320), no README), como as outras ações com formulário.
 
 1. Na aba Code, peça ao Claude: **"parear o WhatsApp"** (ou já com o número: "pareia o número 5511999998888").
 2. O formulário mostra o aviso de risco e o campo do número do WhatsApp, com DDI e DDD. Se você disse o número, ele já vem preenchido; senão, digite. Número que não serve é recusado e nada conecta. Nada conecta antes do seu sim.
@@ -265,7 +278,7 @@ Desde a 0.31.0, o pareamento é só pelo **código de 8 letras**, digitado no ce
 
 O código só funciona digitado no celular do número que você pôs no formulário, dentro do prazo. Ele chega ao Claude na resposta, mas não vai para o registro de ações.
 
-A conversa comum e a aba Code funcionam ao mesmo tempo, com a mesma conexão: dá para ler de qualquer uma das duas. Parear, responder e o resto que pede o seu sim só aparecem na aba Code, pela cópia ligada no Claude Code, porque a conversa comum não mostra o formulário.
+A conversa comum e a aba Code funcionam ao mesmo tempo, com a mesma conexão: dá para ler de qualquer uma das duas. Parear, responder e o resto que pede o seu sim só aparecem na aba Code, pelo plugin do Claude Code (ou pela cópia antiga, enquanto existir), porque a conversa comum não mostra o formulário.
 
 ## Limites e detalhes
 

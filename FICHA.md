@@ -1285,3 +1285,43 @@ Pedido do dono em 15/12/2026: "verifica ultima versao do baileys pra atualizarmo
 - As correções internas da 7.2.2 (#3101, #3107, #3113, #3104, #3106): só o uso real prova.
 - Se uma associação envenenada chegou a ser gravada no computador do dono entre 03/12 e 15/12: não há como saber pelo que está guardado.
 - O roteiro da seção 16 de `docs/roteiro-de-teste.md`, depois de instalar.
+
+## 0.32.0: o WhatsApp vira plugin do Claude Code
+
+Pedido do dono em 15/12/2026: "toda vez eu tenho que atualizar aqui o plugin e as pessoas têm que atualizar manualmente" e "todas as opções que são somente leitura me pede permissão… por padrão não deveria pedir". Spec `.scratch/robo-0.32/spec.md`; tickets `.scratch/robo-0.32/issues/01` a `05`; revisão `.scratch/robo-0.32/revisao.md`; decisões em `docs/decisoes.md` ("0.32.0 — o WhatsApp vira plugin do Claude Code" e as delegadas dos tickets 01 a 05).
+
+- **Marketplace e plugin no repositório.** `.claude-plugin/marketplace.json` (marketplace `whatsapp-claude`) e `plugin/` (plugin `whatsapp-pessoal`, servidor `whatsapp`). As ferramentas viram `mcp__plugin_whatsapp-pessoal_whatsapp__wa_…`. Instala-se com `/plugin marketplace add thaleslaray/whatsapp-claude` e `/plugin install whatsapp-pessoal@whatsapp-claude`.
+- **O servidor roda sem build:** o plugin sobe `node ${CLAUDE_PLUGIN_ROOT}/server/index.mjs`, o mesmo servidor do `.mcpb`, byte a byte. O `postbuild` copia `mcpb/server/` para `plugin/server/`. No projeto de trabalho a cópia fica fora do git; a publicação a versiona, por uma troca no `.gitignore` da cópia. Custa cerca de 0,3 MB por versão no histórico público, mais 11,7 MB uma vez.
+- **A configuração do plugin** tem os mesmos 13 campos do `.mcpb`, com os mesmos textos, faixas e padrões, e mais `WA_INSTALACAO=plugin`. Com essa marca, o servidor não serve a skill pelo MCP, porque o plugin traz a dele.
+- **O gancho das leituras:** `plugin/hooks/hooks.json` e `liberar-leituras.mjs`, só com o node.
+  - Devolve `allow` só para as 14 leituras de `plugin/hooks/leituras.json`, e só nos três nomes: o plugin, a cópia `whatsapp` e a extensão do Desktop na aba Code (`WhatsApp_pessoal`).
+  - A lista é gerada pelo build a partir do `tools/list` do servidor pronto: as ferramentas com `readOnlyHint`, menos as que só existem nos turnos fechados.
+  - Nunca nega nem muda a entrada. Com nome diferente, entrada estragada ou lista ausente, fica calado.
+  - Revisão (R1): uma lista congelada das leituras já liberadas impede que um nome delas vire escrita numa versão futura.
+- **Os turnos do robô:** o principal carrega os plugins do dono e por isso nega inteiros `mcp__plugin_whatsapp-pessoal_whatsapp`, `mcp__whatsapp` e `mcp__WhatsApp_pessoal`. Os turnos fechados não carregam plugin.
+- **As skills no plugin:** `whatsapp-pessoal:primeiros-passos` e `whatsapp-pessoal:rotinas-whatsapp`, cópias geradas pelo build, no git. A extensão e a cópia `whatsapp` continuam servindo a `primeiros-passos` pelo MCP.
+- **O "Primeiros passos" tem 10 passos:** instalar o plugin, ligar a atualização automática, as leituras liberadas, tirar a cópia antiga, parear e o resto como antes. Mexer na configuração do Claude Code do aluno só com o sim dele no chat. Na revisão, a skill passou a:
+  - gravar o `autoUpdate` trocando só o valor, guardando o texto de antes e conferindo pelo Node, e desfazer se der erro (R2);
+  - reconhecer a cópia antiga pelo que o `claude mcp get whatsapp` mostra (R3).
+- **A publicação** leva `.claude-plugin/` e `plugin/`. Uma prova empacota o plugin pronto, e o zip passa pelo gitleaks e pelas palavras proibidas. A release confere que a versão do plugin é a do manifest e a da marca, e que o servidor pronto está versionado.
+- **O `.mcpb` continua** para a conversa comum do Desktop, com o mesmo servidor. O plugin, a cópia `whatsapp` e a extensão podem rodar juntos: o trinco garante uma conexão só.
+- **Textos:** README e INSTALL ensinam o plugin, o `long_description` do manifest manda instalar o plugin, e o CHANGELOG ganhou a seção. O `docs/recursos.md` ganhou a seção "O plugin do Claude Code (0.32.0)", e o `docs/roteiro-de-teste.md` a seção 17, sobre instalar pelo plugin e migrar.
+- **Versão:** 0.32.0 em:
+  - `package.json` e no lock;
+  - no manifest e no `plugin.json`;
+  - em `versao.ts` e `manifest.test.ts`;
+  - no `liberar.json` e no selo do README.
+- **Pacote:** `whatsapp-pessoal.mcpb` com 13.617.095 bytes (0.31.3: 13.612.903; mais 4.192). O `server/index.mjs` tem 10.229.926 bytes.
+- **Plugin:** com o `server/`, 37.717.484 bytes em 25 arquivos. O `server/` tem 37.596.517 bytes em 8 arquivos; o resto (manifesto, gancho, lista e as duas skills) tem 120.967 bytes em 17 arquivos.
+
+**Testado:** `npm run check`: typecheck, 1585 testes, o pacote e o autoteste do pacote, com 38 verificações.
+- Os testes novos da versão estão em `v0320-plugin`, `v0320-gancho`, `v0320-skills`, `v0320-publicacao` e `v0320-revisao`.
+- As provas com o Claude Code 2.1.345 e 2.1.346, em configuração isolada, estão nas decisões: o marketplace, a instalação, o servidor subindo, a leitura sem permissão e a escrita barrada, a atualização para uma versão nova e as skills no evento init.
+- O ensaio da publicação está no relatório do ticket 05.
+
+**Não provado:**
+- A instalação pelo GitHub de verdade (`/plugin marketplace add thaleslaray/whatsapp-claude`) e a atualização automática chegando sozinha a um aluno. As duas só existem depois de publicar.
+- Se os comandos `/plugin` funcionam no campo de mensagem da aba Code. A skill ensina três caminhos.
+- A migração no computador do dono: tirar a cópia `whatsapp`, a conexão e os dados continuando. Isso é a seção 17 do roteiro.
+- O nome `whatsapp` com o Claude Code de verdade. Ele é o nome da cópia real do dono e não foi usado no laboratório; está nos testes de unidade e no autoteste.
+- Que a extensão continua entregando a skill pelo MCP na aba Code: o `claude -p` não pede `skills/list`.

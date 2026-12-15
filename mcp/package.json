@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-claude",
-  "version": "0.31.3",
+  "version": "0.32.0",
   "private": true,
   "description": "Servidor MCP local e pessoal para o Claude ler o WhatsApp do dono (aparelho vinculado, não oficial): conversas individuais e grupos escolhidos",
   "type": "module",
@@ -12,6 +12,7 @@
     "test": "node --import ./test/setup.ts --test \"test/**/*.test.ts\"",
     "prebuild": "node scripts/nativos.mjs && node scripts/copiar-skills.mjs && node scripts/copiar-wasm.mjs",
     "build": "esbuild src/stdio.ts --bundle --platform=node --format=esm --target=node22 --external:sharp --external:jimp --external:audio-decode --external:link-preview-js --minify --keep-names --legal-comments=none --banner:js=\"import{createRequire as __criarRequire}from'node:module';const require=__criarRequire(import.meta.url);\" --outfile=mcpb/server/index.mjs",
+    "postbuild": "node scripts/copiar-plugin.mjs && node scripts/copiar-skills-do-plugin.mjs && node scripts/gerar-gancho.ts",
     "gerar-icone": "node scripts/gerar-icone.mjs",
     "validate": "npx -y @anthropic-ai/mcpb@2.1.2 validate mcpb/manifest.json",
     "pack": "npm run build && npm run validate && npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb whatsapp-pessoal.mcpb",

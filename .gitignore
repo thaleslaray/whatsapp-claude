@@ -1,5 +1,6 @@
 node_modules/
 mcp/mcpb/server/
+# plugin/server/ vai versionado aqui: é o servidor pronto do plugin, gerado pelo build de cada versão publicada.
 mcp/nativo/
 mcp/src/ui-gerada.ts
 *.mcpb

@@ -1,0 +1,24 @@
+{
+  "gerado": "Gerado por `npm run build` (mcp/scripts/gerar-gancho.ts): as ferramentas marcadas como só leitura, menos as dos turnos fechados do robô. Não edite à mão.",
+  "servidores": [
+    "plugin_whatsapp-pessoal_whatsapp",
+    "whatsapp",
+    "WhatsApp_pessoal"
+  ],
+  "leituras": [
+    "wa_agendas",
+    "wa_buscar",
+    "wa_como_eu_respondi",
+    "wa_conferir_rascunho",
+    "wa_edicoes_dos_rascunhos",
+    "wa_estado",
+    "wa_exemplos_do_meu_jeito",
+    "wa_ler_conversa",
+    "wa_listar_conversas",
+    "wa_listar_grupos",
+    "wa_memoria",
+    "wa_meu_jeito",
+    "wa_novidades_dos_insights",
+    "wa_ver_ficha"
+  ]
+}

@@ -4,7 +4,8 @@
 
 **Seu Claude lendo o seu WhatsApp e deixando as respostas prontas. Nada sai para outra pessoa sem o seu sim.**
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.31.3-blue)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.32.0-blue)](CHANGELOG.md)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](#pelo-plugin-do-claude-code-0320)
 [![Claude Desktop](https://img.shields.io/badge/Claude%20Desktop-extens%C3%A3o%20.mcpb-d97757)](#instalação-manual)
 [![Sistemas](https://img.shields.io/badge/sistemas-macOS%20e%20Windows-lightgrey)](#compatibilidade)
 [![Cliente não oficial](https://img.shields.io/badge/WhatsApp-cliente%20n%C3%A3o%20oficial-orange)](#aviso-de-risco)
@@ -41,6 +42,7 @@ Você pergunta "quem está esperando resposta minha?" e recebe a lista, com o qu
 
 - **Nada sai sem você.** Responder, enviar arquivo, editar e apagar passam pelo formulário. O que faz o Claude ler mais também.
 - **Tudo neste computador.** Mensagens cifradas com a chave no cofre do sistema; até a transcrição de áudio roda aqui.
+- **Instala uma vez.** Pelo plugin do Claude Code, a versão nova chega sozinha, e as leituras não pedem permissão a cada uma.
 - **Um robô opcional no celular.** Ligado, ele responde a você na conversa com você mesmo, roda agendas, manda avisos e, só onde você liberar, atende clientes e grupos de pedidos.
 
 Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.31.3, a 7.2.2, que corrige uma falha de segurança crítica: uma ligação forjada podia trocar o número que o WhatsApp associa a um contato; a libsignal é a 7.0.1).
@@ -52,7 +54,7 @@ Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.31.3, a 
 >
 > **Começar conversa com quem não tem o seu número é o que mais leva a banimento.** Por isso há um teto baixo de conversas novas por dia (padrão 5; 0 desliga).
 
-- A conexão (e o robô) só ficam ligados com o Claude Desktop aberto.
+- A conexão (e o robô) só ficam ligados enquanto houver uma sessão do Claude Code com o plugin aberta (ou o Claude Desktop aberto, com a extensão).
 - Tudo fica cifrado neste computador, com a chave guardada no cofre do sistema (veja [Onde fica a chave](#onde-fica-a-chave)).
 - Nunca marca mensagem como lida, nunca aparece online e não manda prévia de link.
 - As fotos, áudios, vídeos e documentos que você pedir para abrir ficam **sem cifra** em `Downloads/WhatsApp Claude`.
@@ -61,7 +63,37 @@ Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.31.3, a 
 ## Instalação
 
 > [!NOTE]
-> Precisa do Claude Desktop no Mac ou no Windows e do seu WhatsApp pessoal, com o celular ligado e com internet na hora de parear. Não precisa de Node nem de chave de API.
+> Precisa do seu WhatsApp pessoal, com o celular ligado e com internet na hora de parear. Não precisa de chave de API.
+> - **Pelo plugin do Claude Code** (o caminho principal, desde a 0.32.0): a aba **Code** do Claude Desktop, ou o Claude Code no terminal, e o **Node 22 ou mais novo** no computador (`node --version`). O Claude Code não traz o Node: o plugin usa o do computador.
+> - **Pela extensão `.mcpb`**, para a conversa comum do Claude Desktop: só o Claude Desktop, no Mac ou no Windows.
+
+### Pelo plugin do Claude Code (0.32.0)
+
+O plugin `whatsapp-pessoal` traz o servidor do WhatsApp, o gancho que libera as leituras e as skills **Primeiros passos** e **rotinas-whatsapp**. Você instala uma vez, liga a atualização automática e não mexe mais.
+
+1. O plugin precisa do **Node 22 ou mais novo** no computador. Confira no Terminal: `node --version` tem de dizer `v22` ou mais. Se for mais velho ou não existir, instale o Node em https://nodejs.org antes de seguir.
+2. Numa sessão da **aba Code** (ou do Claude Code no terminal), adicione o marketplace e instale o plugin:
+
+   ```text
+   /plugin marketplace add thaleslaray/whatsapp-claude
+   /plugin install whatsapp-pessoal@whatsapp-claude
+   ```
+
+   - Se a aba Code responder que o comando não está disponível, rode no Terminal, uma vez: `claude plugin install whatsapp-pessoal --marketplace thaleslaray/whatsapp-claude` (adiciona o marketplace e instala, no escopo de usuário; Claude Code 2.1.292 ou mais novo).
+   - Com o marketplace adicionado, também dá para instalar pelos botões: **+** > **Add plugins** (ou **Plugins** > **Browse plugins**).
+3. **Ligue a atualização automática, uma vez.** Num marketplace que não é da Anthropic ela começa desligada. Digite `/plugin`, vá na aba **Marketplaces**, escolha `whatsapp-claude` e ligue a atualização automática. Se a aba Code não abrir esse painel, é o mesmo no Terminal: `claude` e, dentro dele, `/plugin`. A skill Primeiros passos também liga, com o seu sim (ela grava `"autoUpdate": true` na entrada `whatsapp-claude` do `~/.claude/settings.json`).
+4. Digite `/reload-plugins` ou abra uma sessão nova, e peça **"me ajuda a começar com o WhatsApp"**. A skill `whatsapp-pessoal:primeiros-passos` confere o que já está pronto e guia o resto, um passo por vez: o [pareamento](docs/recursos.md#parear) pelo código de 8 letras, os grupos, o envio e o robô.
+
+As opções (limite de respostas por dia, conversas novas por dia, pasta do robô e as outras) são as mesmas da extensão, com os mesmos padrões. Para mudar: `/plugin` > **Installed** > `whatsapp-pessoal` > **Configure**.
+
+**As leituras vêm liberadas.** O plugin traz um gancho que aprova sozinho só as ferramentas de leitura (estado, conversas, busca, grupos, memória e as outras que só leem), sem o Claude Code pedir permissão a cada uma. Enviar, editar, apagar e o resto continuam pedindo a permissão do Claude Code e o seu sim no formulário, como antes.
+
+**A versão nova chega sozinha.** Com a atualização automática ligada, o Claude Code baixa a versão nova depois da primeira mensagem de uma sessão e avisa `Plugin updated: whatsapp-pessoal · Run /reload-plugins to apply`: digite `/reload-plugins` ou abra uma sessão nova. Para atualizar à mão, atualize **primeiro o marketplace e depois o plugin**, nessa ordem (o plugin só enxerga a versão nova depois que o marketplace foi atualizado):
+
+```text
+claude plugin marketplace update whatsapp-claude
+claude plugin update whatsapp-pessoal@whatsapp-claude
+```
 
 ### Instalar com um prompt
 
@@ -74,11 +106,22 @@ Leia o guia inteiro antes de rodar qualquer comando, me diga o que vai fazer
 e pare para eu decidir antes de parear o WhatsApp.
 ```
 
-O Claude baixa a extensão e confere se o arquivo é o original. Depois instala a skill de rotinas. Ele não pareia por você: o código de pareamento é digitado no seu celular, por você.
+O Claude instala o plugin (com o seu sim) e, se você quiser a extensão para a conversa comum, baixa o `whatsapp-pessoal.mcpb` e confere se o arquivo é o original. Ele não pareia por você: o código de pareamento é digitado no seu celular, por você.
 
-Depois disso, abra o arquivo `whatsapp-pessoal.mcpb` que ficou em Downloads, confirme a instalação, ligue a extensão também no Claude Code ([Confirmar pela aba Code](#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281)) e siga [Parear](docs/recursos.md#parear).
+### Se você usava o comando antigo (migração)
 
-### Instalação manual
+Até a 0.31, a aba Code confirmava por uma cópia da extensão ligada à mão na configuração do Claude Code, com o comando `claude mcp add-json --scope user whatsapp …` (a seção "Confirmar pela aba Code" do README antigo). O plugin substitui essa cópia: **se você usava o comando antigo, a skill Primeiros passos tira a cópia antiga**, com o seu sim (`claude mcp remove whatsapp -s user`, depois de conferir que é mesmo a do WhatsApp pessoal).
+
+- Os dados e o login continuam valendo: ficam na pasta do sistema ([Onde ficam os dados](#onde-ficam-os-dados)), separada da instalação. Não precisa parear de novo.
+- Durante a migração, o plugin, a cópia antiga e a extensão do Desktop podem ficar ligados ao mesmo tempo: só um deles fica com a conexão do WhatsApp, e os outros passam por ele.
+- A extensão do Desktop pode continuar ligada, para a conversa comum. Se você não usa a conversa comum, a skill ensina a desativar (Configurações > Extensões > "WhatsApp pessoal").
+- O robô não usa nenhuma dessas cópias: o turno dele bloqueia os nomes `whatsapp`, `WhatsApp_pessoal` e o do plugin, e a cópia aberta dentro de um turno recebe o token dele e só pode o que o turno pode.
+
+### Pela extensão do Claude Desktop (`.mcpb`), para a conversa comum
+
+A extensão continua sendo publicada em paralelo, para quem usa o WhatsApp na conversa comum do Claude Desktop. Ela lê ali; as ações que pedem o seu sim (inclusive parear) não aparecem na conversa comum, que não mostra o formulário: elas ficam na aba Code, pelo plugin. Com os dois instalados, a conexão é uma só.
+
+#### Instalação manual
 
 O mesmo pacote serve para Mac e Windows.
 
@@ -86,30 +129,12 @@ O mesmo pacote serve para Mac e Windows.
 2. Em "Limite de respostas por dia", deixe 30 ou escolha de 1 a 200. Em "Conversas novas por dia", deixe 5 ou escolha de 0 (desliga) a 20.
 3. Feche o Claude Desktop de vez e abra de novo (no Mac, **Cmd+Q**; no Windows, **Sair** no menu do ícone perto do relógio).
 4. Comece uma **conversa nova**. Se aparecer um pedido de acesso às Chaves (Keychain) para o `security` no Mac, clique em **Permitir**.
-5. Ligue a extensão também no Claude Code ([Confirmar pela aba Code](#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281), logo abaixo) e faça o [pareamento](docs/recursos.md#parear) numa sessão da aba Code: peça "parear o WhatsApp", confira o número no formulário e aceite; a resposta traz um código de 8 letras para digitar no celular.
-6. Para a skill, baixe o código-fonte da mesma versão e copie a pasta `skill/rotinas-whatsapp/` para `~/.claude/skills/rotinas-whatsapp/` (ou use o pacote `skill/rotinas-whatsapp.skill`).
-
-### Confirmar pela aba Code: a extensão ligada também no Claude Code (0.28.1)
-
-A extensão instalada é aberta pelo próprio Claude Desktop, e essa cópia não recebe o formulário. Por isso, na aba Code, para confirmar é preciso ligar a mesma extensão também na configuração geral do Claude Code. Aí as sessões da aba Code enxergam duas cópias: a do Claude Desktop, que lê mas não mostra as ações que pedem o "sim" (elas não aparecem), e a do Claude Code, que mostra o formulário. O Claude usa a segunda sozinho.
-
-Rode uma vez, no Terminal:
-
-```
-claude mcp add-json --scope user whatsapp '{"type":"stdio","command":"node","args":["<pasta da extensão>/server/index.mjs"],"env":{"WA_INSTALACAO":"extensao","WA_PASTA_DO_ROBO":"<pasta do robô>"}}'
-```
-
-- `<pasta da extensão>`: no Mac, por padrão, `~/Library/Application Support/Claude/Claude Extensions/local.mcpb.thales-laray.whatsapp-pessoal`. Escreva o caminho inteiro, com `/Users/<seu usuário>` no lugar do `~`.
-- `<pasta do robô>`: a mesma do campo "Pasta do robô" da extensão (se o campo está em branco, tire o `"WA_PASTA_DO_ROBO":"<pasta do robô>"` e a vírgula antes dele).
-- Precisa do Node 22 ou mais novo no Terminal (`node --version`).
-- Depois, abra uma sessão nova na aba Code. Peça "estado do WhatsApp": em `este_app`, `formulario: true` diz que esta cópia confirma.
-- As duas cópias falam com o mesmo WhatsApp: só uma fica com a conexão, e a outra passa por ela.
-- O robô não usa essa cópia: o turno dele bloqueia o nome `whatsapp` e qualquer servidor que suba o mesmo `server/index.mjs`, e a cópia aberta dentro de um turno recebe o token dele e só pode o que o turno pode.
-- Ao atualizar a extensão, o caminho continua o mesmo. Se reinstalar com outro nome de pasta, rode o comando de novo (antes, `claude mcp remove --scope user whatsapp`).
+5. Para confirmar e parear, instale também o plugin ([Pelo plugin do Claude Code](#pelo-plugin-do-claude-code-0320)) e faça o [pareamento](docs/recursos.md#parear) numa sessão da aba Code: peça "parear o WhatsApp", confira o número no formulário e aceite; a resposta traz um código de 8 letras para digitar no celular.
+6. A skill de rotinas já vem no plugin. Sem o plugin, ela continua avulsa na release: o pacote `rotinas-whatsapp.skill` da [última versão](https://github.com/thaleslaray/whatsapp-claude/releases/latest), ou a pasta `skill/rotinas-whatsapp/` do código-fonte copiada para `~/.claude/skills/rotinas-whatsapp/`. Com o plugin, não instale a avulsa no Claude Code: a skill apareceria duas vezes.
 
 ## Uso
 
-Depois de parear, peça em linguagem normal, no Claude Desktop:
+Depois de parear, peça em linguagem normal, na aba Code (ou na conversa comum do Claude Desktop, com a extensão):
 
 ```text
 Quem me escreveu hoje? Quem está esperando resposta minha?
@@ -133,10 +158,11 @@ Liga o robô do WhatsApp e agenda um brief todo dia às 7h30.
 
 O que envia, apaga, edita ou faz o Claude ler mais só acontece depois do seu sim no formulário do Claude Desktop. O envio começa desligado: peça "ligar o envio" e aceite.
 
-O pacote tem duas partes:
+O pacote tem três partes:
 
 | Parte | O que é | O que faz |
 |---|---|---|
+| **Plugin do Claude Code** ([`plugin/`](plugin/), 0.32.0) | O plugin `whatsapp-pessoal`, do marketplace `whatsapp-claude` (este repositório). Traz o mesmo servidor da extensão, pronto, sem build. | O WhatsApp na aba Code e no Claude Code do terminal, sem comando de terminal: o servidor, o gancho que libera só as leituras e as skills `whatsapp-pessoal:primeiros-passos` e `whatsapp-pessoal:rotinas-whatsapp`. Atualiza sozinho, com a atualização automática ligada. |
 | **Extensão do WhatsApp** ([`mcp/`](mcp/)) | Um servidor MCP empacotado como extensão `.mcpb` do Claude Desktop. MCP é a ponte que deixa o Claude usar um programa. | Dá ao Claude 57 ferramentas para ler e, com o seu sim, escrever no **seu** WhatsApp, e para o robô que responde a você, roda agendas, manda avisos, atende clientes e salas de pedidos e lê os grupos. Lê no chat e na aba Code; o que pede o seu sim (inclusive parear), só na aba Code. |
 | **Skill de rotinas** ([`skill/rotinas-whatsapp`](skill/rotinas-whatsapp/)) | Um conjunto de rotinas que o Claude segue com você. O pacote para instalar é [`skill/rotinas-whatsapp.skill`](skill/rotinas-whatsapp.skill). | Quem espera resposta, escolha rápida entre respostas prontas, perguntas sem resposta num grupo, pauta e frases de um grupo, promessas, resumo dos grupos que você acompanha e monitor dos grupos da equipe por setor. Nenhuma rotina envia nada sozinha. |
 
@@ -164,7 +190,7 @@ A lista completa, pedido por pedido, está em **[docs/recursos.md](docs/recursos
 | `npm test` (mais de 1.500 testes, sem rede) | Cada ferramenta com um WhatsApp falso: o que pede o formulário não age sem ele, a lista "nunca ler" e os grupos não escolhidos são recusados antes de decifrar, os freios e os limites por dia |
 | `npm run typecheck` | O código TypeScript fecha os tipos |
 | `npm run pack` e `npm run autoteste` | O pacote `.mcpb` é gerado e o servidor de dentro dele sobe e responde, sem rede e sem WhatsApp |
-| Varredura de segredos ao publicar | A cópia pública sai sem chave, senha ou dado pessoal |
+| Varredura de segredos ao publicar | A cópia pública sai sem chave, senha ou dado pessoal, e o mesmo vale dentro do `.mcpb`, da skill e do plugin com o servidor pronto |
 
 Os testes ficam em [`mcp/test/`](mcp/test/). Cada versão tem a especificação e o que ficou sem provar em [`FICHA.md`](FICHA.md).
 
@@ -173,9 +199,9 @@ Os testes ficam em [`mcp/test/`](mcp/test/). Cada versão tem a especificação 
 | | |
 |---|---|
 | Sistema | **Mac e Windows.** O mesmo pacote serve para os dois. Testado no macOS. A transcrição de áudio, só no Mac com Apple Silicon. |
-| Claude | Claude Desktop, para a extensão. Aba Code do Claude Desktop ou Claude Code no terminal, para a skill. |
+| Claude | Aba Code do Claude Desktop ou Claude Code no terminal, para o plugin (o servidor, o gancho das leituras e as skills). Claude Desktop, para a extensão da conversa comum. |
 | WhatsApp | O seu número pessoal, com o celular ligado e com internet na hora de parear e de pedir histórico. |
-| Node | Não precisa: a extensão usa o Node que já vem no Claude Desktop. |
+| Node | **Node 22 ou mais novo**, para o plugin: o Claude Code não traz o Node, e o plugin usa o do computador. A extensão `.mcpb` não precisa: usa o Node que já vem no Claude Desktop. |
 | Protocolo MCP | Desde a 0.27.0, a extensão fala as duas versões do protocolo, a de 2025 e a de 2026, e o Claude Desktop escolhe. O formulário de confirmação foi provado na de 2026. Para voltar a falar só a de 2025 (o padrão até a 0.26), escreva `2025` no campo **Protocolo MCP (avancado)** da extensão. |
 
 ## Desconectar
@@ -207,9 +233,11 @@ Se o Windows PowerShell estiver bloqueado (antivírus ou política da empresa), 
 ## Estrutura do repositório
 
 ```text
+.claude-plugin/      o marketplace do Claude Code (whatsapp-claude), com um plugin
+plugin/              o plugin whatsapp-pessoal: o servidor pronto (server/, o mesmo do .mcpb), o gancho das leituras (hooks/) e as skills (skills/)
 mcp/                 a extensão: servidor MCP em TypeScript (src/), testes (test/) e o manifest (mcpb/)
 mcp/skills/          a skill de primeiros passos, que vai dentro da extensão
-skill/               a skill de rotinas, para instalar no Claude Code
+skill/               a skill de rotinas, avulsa (o plugin traz a mesma)
 docs/                o diagrama do topo e a referência completa (recursos.md)
 INSTALL.md           guia que o agente segue no "Instalar com um prompt"
 FICHA.md             especificação e desvios de cada versão
@@ -218,14 +246,14 @@ CHANGELOG.md         o que mudou em cada versão
 
 ## Limites conhecidos
 
-- A conexão e o robô só funcionam com o Claude Desktop aberto.
+- A conexão e o robô só funcionam com uma sessão do Claude Code com o plugin aberta, ou com o Claude Desktop aberto (extensão).
 - **Transcrição de áudio testada só no Mac com Apple Silicon.** Windows e Mac Intel vão no pacote, mas não foram testados. Só a mensagem de voz comum (OGG/Opus) é transcrita, e o texto é automático: pode errar nomes e números.
 - O robô com acesso total **não trava depois de ler conteúdo de fora** (0.30.4): um texto de fora (e-mail, página, a resposta do leitor do WhatsApp) com uma ordem escondida pode levá-lo a agir sem perguntar. Mensagem para outra pessoa continua só como rascunho, com o seu "1". Detalhes em [Acesso total](docs/recursos.md#acesso-total-0240).
 - O robô com acesso total alcança a chave do cofre, como qualquer programa da sua conta (veja [Segurança](#segurança)).
 - Envio de arquivo só das pastas Documentos, Mesa, Downloads, Imagens, Filmes ou Vídeos e Músicas; até 16 MB para foto, vídeo e áudio e 100 MB para documento. Vídeo sai sem miniatura.
 - Editar só até 15 min depois; apagar para todos só até 48 h. Mídia de visualização única e acima de 50 MB não abrem.
 - Pedir mensagens antigas ao celular é experimental: até 50 por vez, 30 pedidos por dia, e o WhatsApp pode não atender.
-- O caminho padrão da extensão citado em [Confirmar pela aba Code](#confirmar-pela-aba-code-a-extensão-ligada-também-no-claude-code-0281) é o do Mac.
+- O plugin precisa do Node 22 ou mais novo no computador: o Claude Code não traz o Node. A extensão `.mcpb` usa o Node do Claude Desktop.
 
 Os limites e detalhes de cada recurso (escolher o que é lido, escrever, enviar arquivo, abrir mídia, transcrever, histórico, tarefas, busca e memória) estão em [Limites e detalhes](docs/recursos.md#limites-e-detalhes).
 

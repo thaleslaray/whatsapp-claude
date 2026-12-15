@@ -1,0 +1,15 @@
+{
+  "name": "whatsapp-claude",
+  "owner": {
+    "name": "Thales Laray",
+    "url": "https://thaleslaray.com.br"
+  },
+  "description": "WhatsApp pessoal no Claude Code: o plugin traz o servidor (cliente não oficial, aparelho vinculado).",
+  "plugins": [
+    {
+      "name": "whatsapp-pessoal",
+      "source": "./plugin",
+      "description": "O Claude lê o seu WhatsApp pessoal, deixa a resposta pronta e, onde você liberar, atende clientes e grupos. Nada sai para outra pessoa sem o seu sim ou liberação. Cliente não oficial."
+    }
+  ]
+}

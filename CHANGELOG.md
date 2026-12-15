@@ -2,6 +2,15 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.32.0 (15/12/2026)
+
+- **O WhatsApp agora é um plugin do Claude Code.** Na aba Code do Claude Desktop, você adiciona o marketplace `thaleslaray/whatsapp-claude` e instala o plugin `whatsapp-pessoal`, sem comando de terminal. O plugin traz o WhatsApp, o formulário do seu sim e as skills. O README mostra como.
+- **Ele se atualiza sozinho**, depois que você liga isso uma vez: em `/plugin`, aba **Marketplaces**, `whatsapp-claude`. Quando sai versão nova, ela chega depois da primeira mensagem de uma sessão, e o Claude Code avisa para recarregar (`/reload-plugins`) ou abrir uma sessão nova.
+- **As leituras não pedem mais permissão** na aba Code: ver o estado, listar e ler conversas, buscar, listar os grupos, a memória, o seu jeito, as agendas e as fichas rodam direto. Mandar, editar, apagar e as outras ações continuam pedindo a permissão do Claude Code e o seu sim no formulário.
+- **A skill Primeiros passos** instala o plugin, liga a atualização automática e tira a cópia antiga (a do comando `claude mcp add-json`), sempre com o seu sim. A conexão, as conversas guardadas e o login continuam valendo: ficam numa pasta própria do sistema, fora da instalação.
+- **A extensão `.mcpb` continua**, para quem usa a conversa comum do Claude Desktop. Ela e o plugin podem ficar ligados juntos: a conexão com o WhatsApp é uma só.
+- **Precisa do Node 22 ou mais novo** no computador, como a cópia antiga (a do `claude mcp add-json`) já precisava.
+
 ## 0.31.3 (15/12/2026)
 
 - **Baileys 7.2.2, com uma falha de segurança crítica corrigida** ([GHSA-gr39-hf76-ppfv](https://github.com/WhiskeySockets/Baileys/security/advisories/GHSA-gr39-hf76-ppfv)): uma ligação forjada, mandada por qualquer pessoa, podia trocar o número de telefone que o WhatsApp associa a um contato. Atualize assim que puder. O login guardado continua valendo, sem parear de novo.

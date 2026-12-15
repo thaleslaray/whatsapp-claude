@@ -33,6 +33,12 @@
 //     guardado pela Baileys 7.2.0 (credenciais de um aparelho falso) e conecta sozinha, sem pareamento.
 //  0.31.3, ticket 01: mais uma cópia, com o login guardado pela Baileys 7.2.1 (também de um aparelho falso), conecta sozinha
 //     com a 7.2.2 do pacote.
+//  0.32.0, ticket 01: o servidor do plugin do Claude Code (plugin/server) é igual, arquivo por arquivo, ao server/ do pacote (e,
+//     onde o git versiona a cópia, ela é a do build); e três cópias na mesma pasta, o plugin (comando e env do plugin.json),
+//     a extensão e a cópia `whatsapp` do README, fazem uma conexão só: o plugin é o dono, e as outras duas, leitoras.
+//  0.32.0, ticket 03: as skills do plugin (plugin/skills) são as da fonte, e o servidor do plugin não serve skill pelo MCP.
+//  0.32.0, ticket 02: a lista do gancho do plugin (plugin/hooks/leituras.json) é a das leituras do servidor do pacote, e o script do
+//     gancho libera a leitura e cala na escrita, nos três nomes do servidor.
 // Nunca conecta ao WhatsApp, nunca gera QR nem código de pareamento de verdade e não toca na pasta de dados nem no Keychain
 // de verdade.
 
@@ -48,6 +54,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
+import { diferencas } from "./copiar-plugin.mjs";
+import { DESTINO as SKILLS_NO_PLUGIN, SKILLS_DO_PLUGIN } from "./copiar-skills-do-plugin.mjs";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** A Baileys que o pacote leva (a versão exata do package.json). */
@@ -55,6 +63,8 @@ const BAILEYS_DO_PACOTE = JSON.parse(readFileSync(join(RAIZ, "package.json"), "u
 const PACOTE = join(RAIZ, "whatsapp-pessoal.mcpb");
 const SEM_REDE = pathToFileURL(join(RAIZ, "scripts", "sem-rede.mjs")).href;
 const VERSAO = JSON.parse(readFileSync(join(RAIZ, "package.json"), "utf8")).version;
+// 0.32.0: o plugin do Claude Code, na raiz do repositório (o servidor pronto vem do build, por scripts/copiar-plugin.mjs).
+const PLUGIN = join(RAIZ, "..", "plugin");
 // O Claude Desktop declara MCP Apps; desde a 0.31.0 o servidor não tem tela, e declarar não muda nada.
 const CAPACIDADE_DE_TELA = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } };
 // 0.27.0, ticket 04: a capacidade de formulário que a aba Code declara (elicitation, modo form).
@@ -130,6 +140,14 @@ function comandoDoManifest(manifesto) {
   const cfg = manifesto.server.mcp_config;
   const trocar = (s) =>
     s.replaceAll("${__dirname}", EXTRAIDO).replace(/\$\{user_config\.([A-Z_]+)\}/g, (_, k) => String(manifesto.user_config[k].default ?? ""));
+  return { comando: cfg.command, args: (cfg.args ?? []).map(trocar), env: Object.fromEntries(Object.entries(cfg.env ?? {}).map(([k, v]) => [k, trocar(v)])) };
+}
+
+/** 0.32.0: o comando, os argumentos e o env do plugin.json, como o Claude Code monta (campo não preenchido: o padrão, ou vazio). */
+function comandoDoPlugin(plugin) {
+  const [cfg] = Object.values(plugin.mcpServers);
+  const trocar = (s) =>
+    s.replaceAll("${CLAUDE_PLUGIN_ROOT}", PLUGIN).replace(/\$\{user_config\.([A-Z_]+)\}/g, (_, k) => String(plugin.userConfig[k].default ?? ""));
   return { comando: cfg.command, args: (cfg.args ?? []).map(trocar), env: Object.fromEntries(Object.entries(cfg.env ?? {}).map(([k, v]) => [k, trocar(v)])) };
 }
 
@@ -253,6 +271,16 @@ try {
     assert.ok(readFileSync(join(EXTRAIDO, "server", "wasm", f)).equals(readFileSync(join(origemDoWasm, f))), `server/wasm/${f} difere do baileys-core instalado`);
   }
   passo("WASM do baileys-core no pacote (server/wasm/simd.wasm e nosimd.wasm), iguais aos da versão instalada");
+  // 0.32.0: o plugin leva o MESMO servidor do pacote. Onde o git versiona a cópia (a publicação), ela tem de ser a deste build.
+  const doPlugin = diferencas(join(EXTRAIDO, "server"), join(PLUGIN, "server"));
+  assert.deepEqual(doPlugin, [], `plugin/server difere do server/ do pacote: ${doPlugin.join(", ")}`);
+  const versionados = spawnSync("git", ["ls-files", "--", "plugin/server"], { cwd: join(RAIZ, ".."), encoding: "utf8" });
+  const naCopia = versionados.status === 0 ? versionados.stdout.trim().split("\n").filter(Boolean) : [];
+  if (naCopia.length > 0) {
+    const diff = spawnSync("git", ["diff", "--quiet", "--", "plugin/server"], { cwd: join(RAIZ, "..") });
+    assert.equal(diff.status, 0, "a cópia versionada de plugin/server não é a deste build (git diff)");
+  }
+  passo(`0.32.0: plugin/server igual, arquivo por arquivo, ao server/ do pacote (${arquivos(join(PLUGIN, "server")).length} arquivos); ${naCopia.length > 0 ? `a cópia versionada pelo git (${naCopia.length} arquivos) é a deste build` : "aqui o git não versiona a cópia (projeto de trabalho)"}`);
   // O motor desta máquina carrega de dentro do pacote, por caminho absoluto, sem escrever nada no stdout.
   if (NATIVOS.includes(NATIVO_DAQUI)) {
     const carga = await rodarCapturando([
@@ -436,6 +464,31 @@ try {
   assert.deepEqual(nomesB, [...DO_MODELO].sort(), "num cliente com formulário, a lista deveria vir inteira");
   for (const nome of COM_FORMULARIO) assert.equal(toolsB.find((t) => t.name === nome)._meta?.ui, undefined, `${nome} ainda anuncia o cartão`);
   passo(`lista da leitora (com formulário, era de 2026): ${nomesB.length} ferramentas, com as ${COM_FORMULARIO.length} que pedem o formulário, nenhuma delas anunciando cartão`);
+  // 0.32.0, ticket 02: o gancho do plugin. A lista dele (plugin/hooks/leituras.json, gerada no build) é a das leituras do servidor
+  // do PACOTE (marcadas como só leitura, menos as dos turnos fechados), nenhuma pede o formulário, e o script do plugin, rodado
+  // como o Claude Code roda (node, a entrada do PreToolUse no stdin), libera a leitura e não diz nada para a escrita.
+  {
+    const { leiturasDoGancho, SERVIDORES_DO_GANCHO } = await import(pathToFileURL(join(RAIZ, "src", "gancho.ts")).href);
+    const listaDoPlugin = JSON.parse(readFileSync(join(PLUGIN, "hooks", "leituras.json"), "utf8"));
+    assert.deepEqual(listaDoPlugin.leituras, leiturasDoGancho(toolsB), "a lista do gancho difere das leituras do servidor do pacote");
+    assert.deepEqual(listaDoPlugin.servidores, [...SERVIDORES_DO_GANCHO]);
+    for (const nome of listaDoPlugin.leituras) {
+      assert.equal(toolsB.find((t) => t.name === nome)?.annotations?.readOnlyHint, true, `${nome} no gancho sem a marca de só leitura`);
+      assert.ok(!COM_FORMULARIO.includes(nome), `${nome} no gancho pede o formulário`);
+    }
+    const gancho = (tool_name) =>
+      spawnSync(process.execPath, [join(PLUGIN, "hooks", "liberar-leituras.mjs")], { input: JSON.stringify({ session_id: "autoteste", hook_event_name: "PreToolUse", tool_name, tool_input: {} }), encoding: "utf8", timeout: 20_000 });
+    for (const servidor of listaDoPlugin.servidores) {
+      const leitura = gancho(`mcp__${servidor}__wa_estado`);
+      assert.equal(leitura.status, 0);
+      assert.equal(JSON.parse(leitura.stdout).hookSpecificOutput.permissionDecision, "allow", `${servidor}: a leitura não foi liberada`);
+      const escrita = gancho(`mcp__${servidor}__wa_responder`);
+      assert.equal(escrita.status, 0);
+      assert.equal(escrita.stdout, "", `${servidor}: o gancho disse algo para a escrita`);
+    }
+    assert.equal(gancho("mcp__wa__wa_estado").stdout, "", "o gancho pegou o servidor do turno do robô");
+    passo(`0.32.0: o gancho do plugin libera ${listaDoPlugin.leituras.length} leituras (as do servidor do pacote, menos as dos turnos fechados) nos ${listaDoPlugin.servidores.length} nomes; a escrita e o servidor do turno ficam com a regra normal`);
+  }
   const estadoB = await chamarB("wa_estado");
   assert.equal(estadoB.structuredContent.por_outra_sessao_do_claude, true, "o wa_estado da leitora não veio do dono");
   assert.match(String(estadoB.structuredContent.para_o_claude), /outra sessão do Claude/);
@@ -680,6 +733,75 @@ try {
   assert.ok(existsSync(join(TEMP, "dados")), "a pasta de dados de teste não foi criada");
   assert.ok(!existsSync(join(CASA, "Library")), "algo foi gravado na casa (pasta de dados padrão)");
   passo("dados só na pasta temporária");
+
+  // 9a. 0.32.0, ticket 01: coexistência. O plugin (comando e env do plugin.json, servidor em plugin/server), a extensão (o do
+  // manifest, servidor extraído do .mcpb) e a cópia `whatsapp` do README (o mesmo arquivo da extensão, com o env do README) sobem
+  // na mesma pasta, com a mesma chave. O plugin, primeiro, fica com o trinco e a conexão (e carrega o WASM de plugin/server/wasm);
+  // as outras duas viram leitoras e respondem pela dona, pelo canal. Uma conexão só.
+  {
+    const plugin = JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin", "plugin.json"), "utf8"));
+    assert.equal(plugin.version, VERSAO, "a versão do plugin difere da do pacote");
+    const doPluginJson = comandoDoPlugin(plugin);
+    assert.equal(doPluginJson.comando, "node");
+    assert.deepEqual(doPluginJson.args, [join(PLUGIN, "server", "index.mjs")]);
+    assert.deepEqual(doPluginJson.env, { ...envDoManifest, WA_INSTALACAO: "plugin" }, "o env do plugin difere do do manifest");
+    const junta = { ...trava, WA_TESTE_CHAVE: randomBytes(32).toString("hex"), WA_DADOS_DIR: join(TEMP, "dados-coexistencia"), WA_LOGS_DIR: join(TEMP, "logs-coexistencia") };
+    // Uma sessão já pareada (as credenciais do aparelho FALSO da fixture 7.2.1, gravadas como a extensão grava) e a marca de que o
+    // "celular" aceitou: o dono conecta sozinho, e dá para ver quem abriu a conexão.
+    const { Sessao } = await import(pathToFileURL(join(RAIZ, "src", "sessao.ts")).href);
+    await new Sessao(junta.WA_DADOS_DIR, Buffer.from(junta.WA_TESTE_CHAVE, "hex")).set({ creds: readFileSync(join(RAIZ, "test", "fixtures", "credenciais-baileys-7.2.1.json"), "utf8").trim() });
+    writeFileSync(join(junta.WA_DADOS_DIR, "autoteste-qr-lido"), "");
+    const copias = [
+      ["plugin", doPluginJson.args, doPluginJson.env, PLUGIN],
+      ["extensao", args, envDoManifest, EXTRAIDO],
+      ["whatsapp", [entrada], { WA_INSTALACAO: "extensao", WA_PASTA_DO_ROBO: "" }, EXTRAIDO],
+    ];
+    const abertas = [];
+    try {
+      for (const [nome, argsDaCopia, envDaCopia, cwd] of copias) {
+        const c = new Client({ name: `autoteste-coexistencia-${nome}`, version: "1.0.0" }, { capabilities: CAPACIDADE_DE_FORMULARIO });
+        const t = new StdioClientTransport({ command: process.execPath, args: ["--import", SEM_REDE, ...argsDaCopia], env: { ...base(envDaCopia), ...junta }, cwd, stderr: "pipe" });
+        const copia = { nome, cliente: c, stderr: "" };
+        t.stderr?.on("data", (parte) => (copia.stderr += parte));
+        await c.connect(t);
+        abertas.push(copia);
+        assert.equal(c.getServerVersion()?.version, VERSAO, `${nome}: outra versão`);
+        assert.equal((await c.callTool({ name: "wa_estado", arguments: {} })).isError, undefined, `${nome}: wa_estado`);
+      }
+      // 0.32.0, ticket 03: o plugin traz as skills dele (plugin/skills, iguais à fonte); o servidor do plugin não serve a skill
+      // pelo MCP (ela apareceria duas vezes), e a extensão e a cópia whatsapp continuam servindo.
+      for (const { nome, fonte } of SKILLS_DO_PLUGIN) {
+        const restou = diferencas(fonte, join(SKILLS_NO_PLUGIN, nome));
+        assert.deepEqual(restou, [], `plugin/skills/${nome} difere da fonte: ${restou.join(", ")}`);
+      }
+      assert.deepEqual(abertas.map(({ cliente: c }) => new SkillsClient(c).supported), [false, true, true], "quem serve a skill pelo MCP: só a extensão e a cópia whatsapp");
+      let estados = [];
+      for (let i = 0; i < 150 && !(estados.length === 3 && estados.every((e) => e?.conectado)); i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 100));
+        estados = [];
+        for (const { cliente: c } of abertas) estados.push((await c.callTool({ name: "wa_estado", arguments: {} })).structuredContent);
+      }
+      for (const [i, e] of estados.entries()) assert.equal(e.conectado, true, `${abertas[i].nome}: não vê a conexão: ${JSON.stringify(e)}`);
+      assert.equal(estados[0].papel, "dono_da_conexao");
+      assert.equal(estados[0].por_outra_sessao_do_claude, undefined, "o plugin, primeiro, deveria ser o dono");
+      for (const e of estados.slice(1)) assert.equal(e.por_outra_sessao_do_claude, true, "a extensão e a cópia whatsapp deveriam responder pelo dono");
+      const linhas = readFileSync(join(junta.WA_LOGS_DIR, "caixa-preta.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      const definidos = linhas.filter((l) => l.evento === "papel_definido");
+      assert.deepEqual(definidos.map((l) => l.papel), ["dono", "leitor", "leitor"], `papéis: ${JSON.stringify(definidos)}`);
+      assert.equal(JSON.parse(readFileSync(join(junta.WA_DADOS_DIR, "conexao.lock"), "utf8")).pid, definidos[0].pid, "o trinco não é do plugin");
+      const abriram = [...new Set(linhas.filter((l) => l.evento === "conexao_abriu").map((l) => l.pid))];
+      assert.deepEqual(abriram, [definidos[0].pid], `quem abriu a conexão: ${JSON.stringify(abriram)} (só o plugin deveria)`);
+      assert.match(abertas[0].stderr, /autoteste: socket falso; WASM da Baileys: md5 ok, hkdf ok/, `o servidor do plugin não carregou o WASM:\n${abertas[0].stderr}`);
+      for (const { nome, stderr: e } of abertas) {
+        assert.match(e, /SEM-REDE: ativo/, `${nome}: o bloqueio de rede não carregou`);
+        assert.ok(!e.includes("SEM-REDE: tentativa"), `${nome} tentou sair para a rede`);
+      }
+    } finally {
+      for (const { cliente: c } of abertas.reverse()) await c.close().catch(() => {});
+    }
+    passo(`0.32.0: as skills do plugin (${SKILLS_DO_PLUGIN.map((s) => s.nome).join(" e ")}) são iguais à fonte; o servidor do plugin não serve skill pelo MCP, a extensão e a cópia whatsapp servem`);
+    passo("0.32.0: coexistência na mesma pasta, com uma sessão pareada: o plugin (comando e env do plugin.json, servidor de plugin/server, WASM carregado) fica com o trinco e é o único que abre a conexão; a extensão e a cópia whatsapp do README viram leitoras, veem a conexão e respondem pelo dono; nada na rede");
+  }
 
   // 9b. 0.31.0, ticket 05: o login guardado pela Baileys 7.2.0 continua valendo no pacote (Baileys 7.2.1). Uma pasta de
   // dados nova recebe a sessão como a extensão a gravava na 7.2.0: o slot `creds` cifrado, com as credenciais de um

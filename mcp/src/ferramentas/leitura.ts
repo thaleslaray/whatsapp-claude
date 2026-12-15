@@ -121,11 +121,15 @@ export function comEventos(banco: Banco, jid: string, mensagens: Array<{ ts: num
   return [...mensagens, ...eventos].sort((a, b) => a.ts - b.ts).map((x) => x.item);
 }
 
-/** 0.28.1: o app desta sessão não oferece formulário (a cópia aberta pelo Claude Desktop): por onde confirmar. */
+/**
+ * 0.28.1: o app desta sessão não oferece formulário (a cópia aberta pelo Claude Desktop): por onde confirmar.
+ * 0.32.0: o caminho principal é o plugin do Claude Code; a cópia `whatsapp` da configuração geral fica como alternativa.
+ */
 export const SEM_FORMULARIO_NESTE_APP =
   "Este app não oferece formulário: as ações que pedem o sim do dono (mandar, editar, apagar, ligar o envio e as outras) não aparecem nesta cópia. " +
-  "Na aba Code, use as mesmas ações pela cópia desta extensão aberta pelo Claude Code (ligada na configuração geral dele, com o nome whatsapp); " +
-  "se ela não aparecer, diga ao dono que é preciso ligá-la, com o comando do README (seção da aba Code).";
+  "Na aba Code, use as mesmas ações pela cópia aberta pelo Claude Code: a do plugin whatsapp-pessoal (ferramentas mcp__plugin_whatsapp-pessoal_whatsapp__wa_…) " +
+  "ou, enquanto existir, a cópia antiga ligada na configuração geral dele, com o nome whatsapp. " +
+  "Se nenhuma aparecer, diga ao dono que é preciso instalar o plugin whatsapp-pessoal, do marketplace thaleslaray/whatsapp-claude, pela aba Code (a skill primeiros-passos ensina).";
 
 export function registrarLeituras(server: McpServer, ctx: Contexto): void {
   registrarLeitura(

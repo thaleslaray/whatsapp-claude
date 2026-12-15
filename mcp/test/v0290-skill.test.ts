@@ -115,6 +115,9 @@ function arquivosDaSkill(): Array<[string, string]> {
 }
 const SKILL_MD = readFileSync(new URL("SKILL.md", PASTA_DA_SKILL), "utf8");
 
+/** 0.32.0: o repositório público do marketplace, que o "Primeiros passos" ensina a adicionar. */
+const MARKETPLACE = "thaleslaray/whatsapp-claude";
+
 describe("J2: a skill não tem nenhum dado do dono", () => {
   // O número do dono em qualquer formato: com ou sem +55, DDD entre parênteses, espaço, ponto ou hífen entre os dígitos.
   const NUMERO = /(?:\+?\s*55[\s.()-]*)?\(?\s*21\s*\)?[\s.-]*9[\s.-]*9[\s.-]*0[\s.-]*0[\s.-]*0[\s.-]*1[\s.-]*2[\s.-]*3[\s.-]*4/;
@@ -140,8 +143,16 @@ describe("J2: a skill não tem nenhum dado do dono", () => {
     const arquivos = arquivosDaSkill();
     assert.ok(arquivos.length >= 1);
     for (const [caminho, texto] of arquivos) {
-      for (const [o_que, padrao] of PROIBIDOS) assert.doesNotMatch(texto, padrao, `${o_que} em ${caminho}`);
+      // 0.32.0: o endereço público do marketplace (o repositório no GitHub) é do produto, não dado do dono; ele sai antes da busca.
+      const semOMarketplace = texto.replaceAll(MARKETPLACE, "");
+      for (const [o_que, padrao] of PROIBIDOS) assert.doesNotMatch(semOMarketplace, padrao, `${o_que} em ${caminho}`);
     }
+  });
+
+  it("0.32.0: o único nome do dono que fica é o do repositório público do marketplace, e é o do plugin.json", () => {
+    const plugin = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "plugin", ".claude-plugin", "plugin.json"), "utf8")) as { repository: string };
+    assert.equal(plugin.repository, `https://github.com/${MARKETPLACE}.git`);
+    assert.ok(SKILL_MD.includes(MARKETPLACE));
   });
 
   it("dentro dos limites do Claude Code para skill de servidor: 100 KB por arquivo e 400 KB por skill", () => {
@@ -165,13 +176,15 @@ describe("o conteúdo da skill segue a spec 0.29.0", () => {
     }
   });
 
-  it("os 7 passos da spec, em ordem, cada um com o seu \"Como conferir\"", () => {
-    const passos = [...SKILL_MD.matchAll(/^### Passo (\d)\. (.+)$/gm)].map((m) => [Number(m[1]), m[2]!] as const);
-    assert.deepEqual(passos.map(([n]) => n), [1, 2, 3, 4, 5, 6, 7]);
+  it("os passos da spec, em ordem, cada um com o seu \"Como conferir\"", () => {
+    const passos = [...SKILL_MD.matchAll(/^### Passo (\d+)\. (.+)$/gm)].map((m) => [Number(m[1]), m[2]!] as const);
+    // 0.32.0: os 7 passos de antes seguem, na mesma ordem, depois dos 4 do plugin (instalar, atualização, leituras, cópia
+    // antiga; test/v0320-skills.test.ts); o "ligar no Claude Code" virou instalar o plugin.
+    assert.deepEqual(passos.map(([n]) => n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     const titulos = passos.map(([, t]) => t.toLowerCase());
-    // 0.31.0: o passo 2 é o pareamento pelo código (antes, pelo QR).
-    for (const [i, palavra] of ["claude code", "código", "grupos", "envio", "teste", "robô", "pedidos"].entries()) assert.ok(titulos[i]!.includes(palavra), `passo ${i + 1}: ${titulos[i]}`);
-    const blocos = SKILL_MD.split(/^### Passo \d\. /m).slice(1);
+    // 0.31.0: o pareamento é pelo código (antes, pelo QR).
+    for (const [i, palavra] of ["plugin", "atualização", "leituras", "cópia antiga", "código", "grupos", "envio", "teste", "robô", "pedidos"].entries()) assert.ok(titulos[i]!.includes(palavra), `passo ${i + 1}: ${titulos[i]}`);
+    const blocos = SKILL_MD.split(/^### Passo \d+\. /m).slice(1);
     for (const [i, bloco] of blocos.entries()) assert.match(bloco, /\*\*Como conferir:\*\*/, `passo ${i + 1} sem "Como conferir"`);
   });
 
@@ -195,8 +208,8 @@ describe("o conteúdo da skill segue a spec 0.29.0", () => {
     assert.doesNotMatch(SKILL_MD.replace("Não existe QR nem cartão.", ""), /\bQR\b|cartão/);
   });
 
-  it("passo 2 (0.31.0): o pareamento pelo código, com o número no formulário e o código na resposta", () => {
-    const passo2 = SKILL_MD.split(/^### Passo \d\. /m)[2]!;
+  it("o passo do pareamento (0.31.0; o 5 desde a 0.32.0): pelo código, com o número no formulário e o código na resposta", () => {
+    const passo2 = SKILL_MD.split(/^### Passo \d+\. /m).find((b) => b.startsWith("Parear pelo código"))!;
     assert.match(passo2, /^Parear pelo código/);
     assert.match(passo2, /`wa_parear`/);
     assert.match(passo2, /passe em `numero`/);
