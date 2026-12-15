@@ -2,6 +2,14 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.31.3 (15/12/2026)
+
+- **Baileys 7.2.2, com uma falha de segurança crítica corrigida** ([GHSA-gr39-hf76-ppfv](https://github.com/WhiskeySockets/Baileys/security/advisories/GHSA-gr39-hf76-ppfv)): uma ligação forjada, mandada por qualquer pessoa, podia trocar o número de telefone que o WhatsApp associa a um contato. Atualize assim que puder. O login guardado continua valendo, sem parear de novo.
+- A extensão também deixou de confiar no número que vem dentro de uma ligação: ele não muda mais em que conversa as mensagens de alguém entram, nem quem está na lista "nunca ler". A ligação continua anotada na conversa de quem ligou.
+- Uma troca no número de um contato nunca tira ninguém da lista "nunca ler": quem estava barrado continua barrado.
+- Da 7.2.2 também vêm: o envio para um contato não falha mais quando um aparelho seu não recebe, o limite de reenvios continua valendo depois de atingido, as mensagens que não dá para decifrar são tratadas como no WhatsApp Web, o pareamento por código interrompido pode ser retomado e a versão do WhatsApp Web é a atual.
+- A mensagem de uma conversa restrita, que o WhatsApp não entrega a aparelhos vinculados, chega só como aviso: não é guardada nem vira compromisso, e não fica pedindo reenvio ao celular.
+
 ## 0.31.2 (12/12/2026)
 
 - O formulário de editar mensagem volta a dizer até que horas o WhatsApp deixa editar (15 minutos depois do envio), já que o formulário fica aberto 30 minutos.

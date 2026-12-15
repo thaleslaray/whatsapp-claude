@@ -2284,6 +2284,10 @@ export class Banco {
     const ind0 = this.#indice();
     if (ind0.lid_para_pn[lid] === pn && !ind0.conversas[lid] && this.#marcas()[lid] === undefined && !this.#temJeito(lid)) return;
     this.#mudar(() => {
+      // 0.31.3: a troca de associação nunca libera ninguém. O LID barrado ANTES da troca (pela lista ou pelo número que ele
+      // tinha no mapa, como numa lista gravada por uma versão antiga, só com o número) continua barrado com o número novo.
+      const antes = this.#listas().bloqueados;
+      const barrado = antes.has(lid) || antes.has(pn);
       const ind = this.#indiceParaMudar();
       ind.lid_para_pn[lid] = pn;
       if (ind.nomes[lid]) {
@@ -2292,8 +2296,7 @@ export class Banco {
         delete ind.nomes[lid];
       }
       this.#gravarIndice(ind);
-      const c = this.config();
-      if (c.bloqueados.includes(lid) || c.bloqueados.includes(pn)) {
+      if (barrado) {
         this.bloquear(pn, [lid]);
         return;
       }
@@ -2359,8 +2362,9 @@ export class Banco {
     const novos = normalizados.filter((p) => ind0.lid_para_pn[p.lid] !== p.pn || ind0.conversas[p.lid] !== undefined || marcas0[p.lid] !== undefined || this.#temJeito(p.lid));
     if (novos.length === 0) return 0;
     this.#mudar(() => {
-      const c = this.config();
-      const bloqueados = new Set(c.bloqueados);
+      // 0.31.3: pela lista derivada (a do config mais o que o mapa liga a ela), como o `aplicarContatos`: o LID barrado só pelo
+      // número que tinha no mapa não troca de número pelo caminho simples (que o liberaria).
+      const bloqueados = this.#listas().bloqueados;
       const ind = this.#indiceParaMudar();
       const marcas = this.#marcas();
       const complicados: Array<{ lid: string; pn: string }> = [];

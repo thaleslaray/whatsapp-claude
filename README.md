@@ -4,7 +4,7 @@
 
 **Seu Claude lendo o seu WhatsApp e deixando as respostas prontas. Nada sai para outra pessoa sem o seu sim.**
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.31.2-blue)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.31.3-blue)](CHANGELOG.md)
 [![Claude Desktop](https://img.shields.io/badge/Claude%20Desktop-extens%C3%A3o%20.mcpb-d97757)](#instalação-manual)
 [![Sistemas](https://img.shields.io/badge/sistemas-macOS%20e%20Windows-lightgrey)](#compatibilidade)
 [![Cliente não oficial](https://img.shields.io/badge/WhatsApp-cliente%20n%C3%A3o%20oficial-orange)](#aviso-de-risco)
@@ -43,7 +43,7 @@ Você pergunta "quem está esperando resposta minha?" e recebe a lista, com o qu
 - **Tudo neste computador.** Mensagens cifradas com a chave no cofre do sistema; até a transcrição de áudio roda aqui.
 - **Um robô opcional no celular.** Ligado, ele responde a você na conversa com você mesmo, roda agendas, manda avisos e, só onde você liberar, atende clientes e grupos de pedidos.
 
-Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.31.0, a 7.2.1, que conserta a conta "nunca online" que às vezes aparecia online e fazia o celular parar de notificar; a libsignal é a 7.0.1).
+Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.31.3, a 7.2.2, que corrige uma falha de segurança crítica: uma ligação forjada podia trocar o número que o WhatsApp associa a um contato; a libsignal é a 7.0.1).
 
 ## Aviso de risco
 
@@ -161,7 +161,7 @@ A lista completa, pedido por pedido, está em **[docs/recursos.md](docs/recursos
 
 | Teste | O que prova |
 |---|---|
-| `npm test` (quase 1.500 testes, sem rede) | Cada ferramenta com um WhatsApp falso: o que pede o formulário não age sem ele, a lista "nunca ler" e os grupos não escolhidos são recusados antes de decifrar, os freios e os limites por dia |
+| `npm test` (mais de 1.500 testes, sem rede) | Cada ferramenta com um WhatsApp falso: o que pede o formulário não age sem ele, a lista "nunca ler" e os grupos não escolhidos são recusados antes de decifrar, os freios e os limites por dia |
 | `npm run typecheck` | O código TypeScript fecha os tipos |
 | `npm run pack` e `npm run autoteste` | O pacote `.mcpb` é gerado e o servidor de dentro dele sobe e responde, sem rede e sem WhatsApp |
 | Varredura de segredos ao publicar | A cópia pública sai sem chave, senha ou dado pessoal |

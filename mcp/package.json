@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-claude",
-  "version": "0.31.2",
+  "version": "0.31.3",
   "private": true,
   "description": "Servidor MCP local e pessoal para o Claude ler o WhatsApp do dono (aparelho vinculado, não oficial): conversas individuais e grupos escolhidos",
   "type": "module",
@@ -25,7 +25,7 @@
     "@jimp/js-png": "1.6.1",
     "@jimp/plugin-resize": "1.6.1",
     "@modelcontextprotocol/server": "2.5.0",
-    "@whiskeysockets/baileys": "7.2.1",
+    "@whiskeysockets/baileys": "7.2.2",
     "ogg-opus-decoder": "1.7.5",
     "zod": "4.6.7"
   },

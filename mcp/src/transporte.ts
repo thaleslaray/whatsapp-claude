@@ -1347,7 +1347,10 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
     let onde = ligacoes.get(c.id);
     if (!onde) {
       const ehDeGrupo = c.isGroup === true || typeof c.groupJid === "string";
-      const numero = numeroDe(c.callerPn) ?? numeroDe(c.from);
+      // 0.31.3 (GHSA-gr39-hf76-ppfv): o `callerPn` é o `caller_pn` da oferta, que quem liga escreve como quiser. Ele nunca vira
+      // associação LID ↔ número nem diz quem ligou: vale o número de quem ligou, ou o que o banco já sabe do LID dele.
+      const quem = c.from ?? c.chatId;
+      const numero = numeroDe(quem) ?? (quem && ehLid(normalizar(quem)) ? numeroDe(banco.numeroDoLid(quem)) : undefined);
       if (ehDeGrupo) {
         const g = c.groupJid ? normalizar(c.groupJid) : undefined;
         if (!g || !ehGrupo(g) || !banco.grupoPermitido(g)) return;
@@ -1355,7 +1358,8 @@ export function criarTransporte(opcoes: OpcoesTransporte): Transporte {
       } else {
         const remoto = c.chatId ?? c.from;
         if (!remoto) return;
-        const destino = await conversaDe({ key: { remoteJid: remoto, ...(c.callerPn ? { remoteJidAlt: c.callerPn } : {}), id: c.id, fromMe: false } } as WAMessage);
+        // Sem `remoteJidAlt`: a conversa sai do que o banco ou a Baileys já sabem do jid de quem ligou, pelos filtros de sempre.
+        const destino = await conversaDe({ key: { remoteJid: remoto, id: c.id, fromMe: false } } as WAMessage);
         if (!destino || destino.grupo) return;
         onde = { chave: destino.chave, video: c.isVideo === true, em_grupo: false };
       }

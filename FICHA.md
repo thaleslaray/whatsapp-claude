@@ -1263,3 +1263,25 @@ A release automática da 0.31.0 parou num teste da figurinha, que exigia uma que
 ## 0.31.2: dois ajustes da revisão
 
 A revisão do código da 0.31 achou dois pontos nos formulários: o de editar mensagem não dizia mais a hora-limite da edição (o WhatsApp só deixa editar 15 minutos depois do envio, e o formulário agora fica aberto 30), e no lote duas conversas sem número ficavam com o mesmo título "sem número". O primeiro voltou como aviso com a hora; no segundo, o título leva o nome da conversa, numa linha e entre aspas.
+
+## 0.31.3: Baileys 7.2.2 (falha de segurança crítica)
+
+Pedido do dono em 15/12/2026: "verifica ultima versao do baileys pra atualizarmos". A 7.2.2 saiu em 14/12 e corrige o GHSA-gr39-hf76-ppfv (crítico, CVSS 9,3): uma oferta de chamada forjada, mandada por qualquer pessoa, trocava a associação LID ↔ número da Baileys (versões 7.1.1 a 7.2.1; a extensão usou a 7.2.0 e a 7.2.1, da 0.30.1 à 0.31.2). Spec `.scratch/robo-0.31.3/spec.md`; ticket `.scratch/robo-0.31.3/issues/01-baileys-7.2.2.md`; decisões em `docs/decisoes.md` ("0.31.3 — Baileys 7.2.2" e as delegadas do ticket 01).
+
+- **Baileys 7.2.2**, versão exata. Só ela mudou no lock (libsignal 7.0.1, baileys-core 0.6.1 e protococktail iguais). A API pública não mudou.
+- **A extensão tinha o mesmo furo por conta própria, desde a 0.21.0:** o tratador de ligações passava o `callerPn` do evento `call` (o `caller_pn` da oferta, escrito por quem liga) como `remoteJidAlt` ao `conversaDe`, que gravava a associação no banco. A 7.2.2 parou de gravar na Baileys, mas continua entregando o `callerPn` como veio. Agora o `callerPn` não conta: a conversa da ligação sai do jid de quem ligou (o `from` da stanza), pelo mapa do banco ou da Baileys, e quem ligou num grupo é o número conhecido desse jid. Antes, uma ligação forjada por quem está na lista "nunca ler", com o número de outra pessoa, punha essa pessoa na lista e apagava a conversa dela.
+- **A troca de associação nunca libera ninguém:** o `mapearLid` e o `mapearLids` olham a lista "nunca ler" derivada (a lista mais o que o mapa liga a ela), e não só a gravada. O LID barrado pelo número que tinha no mapa (uma lista de versão antiga, só com o número) continua barrado quando o número dele muda, e o número novo entra junto.
+- **O que já estava guardado:** nem o banco nem a Baileys guardam de onde veio cada associação; nada foi apagado em massa. O detalhe de cada lugar está nas decisões delegadas.
+- **Conversa restrita (`sender_drop`):** a 7.2.2 entrega um aviso sem conteúdo, com o motivo. A extensão não o guarda (o `converterMensagem` devolve nada sem conteúdo), não conta como não lida, não cria conversa e o `wa_anotar` não aceita compromisso com o id dele.
+- **Login guardado da 7.2.1:** `mcp/test/fixtures/credenciais-baileys-7.2.1.json`, de um aparelho FALSO gerado pela 7.2.1 antes da troca, com a exceção do gitleaks no `liberar.json`. A suíte e o autoteste provam que a sessão abre sem pareamento, como já provavam para a da 7.2.0.
+- **Textos:** CHANGELOG, README (selo, a frase da Baileys, "mais de 1.500 testes"), CONTRIBUTING ("mais de 1.500 testes"), `docs/roteiro-de-teste.md` (seção 16) e o README das fixtures.
+- **Versão:** 0.31.3 em `package.json`, lock, manifest, `versao.ts`, `manifest.test.ts`, `liberar.json` e o selo do README.
+- **Pacote:** `whatsapp-pessoal.mcpb` com 13.612.903 bytes (0.31.2: 13.608.164; mais 4.739). O `server/index.mjs` foi de 10.216.822 para 10.229.168 bytes; aberto, 37.633.686 bytes.
+
+**Testado:** `npm run check` (typecheck, 1505 testes, pacote e autoteste do pacote com 34 verificações). Novo: `v0313-baileys-722` (19: a Baileys instalada sem gravar associação pela oferta; a ligação forjada sem associação, sem trocar a da Ana, sem bloquear nem apagar o Beto e com o número certo no grupo; a troca pelos quatro caminhos, com a lista de hoje e com a de uma versão antiga; o `sender_drop` ao vivo e no histórico; o login da 7.2.1). Os da ligação forjada e da lista antiga falharam antes da correção. O teste da versão (`v0263-baileys`) prende a 7.2.2.
+
+**Não provado:**
+- A Baileys 7.2.2 com a sessão de verdade do dono: abrir sem parear de novo, as ligações e a conversa restrita de verdade.
+- As correções internas da 7.2.2 (#3101, #3107, #3113, #3104, #3106): só o uso real prova.
+- Se uma associação envenenada chegou a ser gravada no computador do dono entre 03/12 e 15/12: não há como saber pelo que está guardado.
+- O roteiro da seção 16 de `docs/roteiro-de-teste.md`, depois de instalar.

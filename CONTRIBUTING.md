@@ -8,7 +8,7 @@ Exemplos e testes usam só dados fictícios (`example.com`, `+55 11 90000-0000`,
 
 ## Para quem desenvolve
 
-O código está em [`mcp/`](mcp/), em TypeScript, com quase 1.500 testes que não usam a rede. [`FICHA.md`](FICHA.md) tem a especificação e os desvios de cada versão. Dentro de `mcp/`:
+O código está em [`mcp/`](mcp/), em TypeScript, com mais de 1.500 testes que não usam a rede. [`FICHA.md`](FICHA.md) tem a especificação e os desvios de cada versão. Dentro de `mcp/`:
 
 - `npm test` e `npm run typecheck`;
 - `npm run pack`: gera `whatsapp-pessoal.mcpb`. Antes do build, `scripts/nativos.mjs` baixa uma vez (com `npm pack`, para `mcp/nativo/`, fora do git) os motores de transcrição `@fugood/node-whisper-<sistema>-<arch>@1.2.0-rc.2`, confere a integridade (sha512) e o sha256 de cada `index.node` e os põe em `mcpb/server/nativo/`;

@@ -31,6 +31,8 @@
 //     skill primeiros-passos com o manifesto conferido, o wa_estado conta, e a caixa-preta registra sem conteúdo.
 //  0.31.0, ticket 05: o music-metadata não está no servidor do pacote, e uma terceira cópia sobe numa pasta com o login
 //     guardado pela Baileys 7.2.0 (credenciais de um aparelho falso) e conecta sozinha, sem pareamento.
+//  0.31.3, ticket 01: mais uma cópia, com o login guardado pela Baileys 7.2.1 (também de um aparelho falso), conecta sozinha
+//     com a 7.2.2 do pacote.
 // Nunca conecta ao WhatsApp, nunca gera QR nem código de pareamento de verdade e não toca na pasta de dados nem no Keychain
 // de verdade.
 
@@ -48,6 +50,8 @@ import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotoc
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** A Baileys que o pacote leva (a versão exata do package.json). */
+const BAILEYS_DO_PACOTE = JSON.parse(readFileSync(join(RAIZ, "package.json"), "utf8")).dependencies["@whiskeysockets/baileys"];
 const PACOTE = join(RAIZ, "whatsapp-pessoal.mcpb");
 const SEM_REDE = pathToFileURL(join(RAIZ, "scripts", "sem-rede.mjs")).href;
 const VERSAO = JSON.parse(readFileSync(join(RAIZ, "package.json"), "utf8")).version;
@@ -682,9 +686,11 @@ try {
   // aparelho FALSO geradas pela 7.2.0 (test/fixtures/credenciais-baileys-7.2.0.json), gravado pela mesma Sessao do
   // servidor. O servidor do pacote sobe nela e conecta sozinho, sem pareamento (nem formulário, nem código) e sem trocar
   // as credenciais. O socket do autoteste não confere as chaves com o WhatsApp: isso só o uso real prova.
-  {
-    const login = { ...trava, WA_TESTE_CHAVE: randomBytes(32).toString("hex"), WA_DADOS_DIR: join(TEMP, "dados-login"), WA_LOGS_DIR: join(TEMP, "logs-login") };
-    const daFixture = readFileSync(join(RAIZ, "test", "fixtures", "credenciais-baileys-7.2.0.json"), "utf8").trim();
+  // 0.31.3, ticket 01: o mesmo para o login guardado pela Baileys 7.2.1 (test/fixtures/credenciais-baileys-7.2.1.json,
+  // também de um aparelho FALSO), agora com a 7.2.2 no pacote. Uma cópia por versão, cada uma na sua pasta.
+  for (const versaoDoLogin of ["7.2.0", "7.2.1"]) {
+    const login = { ...trava, WA_TESTE_CHAVE: randomBytes(32).toString("hex"), WA_DADOS_DIR: join(TEMP, `dados-login-${versaoDoLogin}`), WA_LOGS_DIR: join(TEMP, `logs-login-${versaoDoLogin}`) };
+    const daFixture = readFileSync(join(RAIZ, "test", "fixtures", `credenciais-baileys-${versaoDoLogin}.json`), "utf8").trim();
     const { Sessao } = await import(pathToFileURL(join(RAIZ, "src", "sessao.ts")).href);
     const gravada = new Sessao(login.WA_DADOS_DIR, Buffer.from(login.WA_TESTE_CHAVE, "hex"));
     await gravada.set({ creds: daFixture });
@@ -706,7 +712,7 @@ try {
         await new Promise((r) => setTimeout(r, 100));
         estadoDoLogin = (await clienteDoLogin.callTool({ name: "wa_estado", arguments: {} })).structuredContent;
       }
-      assert.equal(estadoDoLogin?.conectado, true, `a sessão da 7.2.0 não conectou sozinha: ${JSON.stringify(estadoDoLogin)}\n${stderrDoLogin}`);
+      assert.equal(estadoDoLogin?.conectado, true, `a sessão da ${versaoDoLogin} não conectou sozinha: ${JSON.stringify(estadoDoLogin)}\n${stderrDoLogin}`);
       assert.equal(estadoDoLogin.situacao, "conectado");
       assert.equal(estadoDoLogin.pareamento, undefined, "o servidor começou um pareamento");
       assert.deepEqual(formulariosDoLogin, [], "o servidor pediu formulário para uma sessão já pareada");
@@ -716,11 +722,11 @@ try {
     const antigas = JSON.parse(daFixture);
     const depois = JSON.parse(await new Sessao(login.WA_DADOS_DIR, Buffer.from(login.WA_TESTE_CHAVE, "hex")).get("creds"));
     for (const campo of ["noiseKey", "signedIdentityKey", "signedPreKey", "registrationId", "advSecretKey", "me"]) {
-      assert.deepEqual(depois[campo], antigas[campo], `as credenciais guardadas mudaram (${campo}): o login da 7.2.0 foi trocado`);
+      assert.deepEqual(depois[campo], antigas[campo], `as credenciais guardadas mudaram (${campo}): o login da ${versaoDoLogin} foi trocado`);
     }
     assert.match(stderrDoLogin, /SEM-REDE: ativo/, "o bloqueio de rede não carregou na cópia do login guardado");
     assert.ok(!stderrDoLogin.includes("SEM-REDE: tentativa"), `a cópia do login guardado tentou sair para a rede:\n${stderrDoLogin}`);
-    passo("0.31.0, ticket 05: login guardado pela Baileys 7.2.0 (credenciais de um aparelho falso, gravadas como a extensão grava) abre no pacote com a 7.2.1: conecta sozinho, sem formulário nem código de pareamento, e as credenciais ficam as mesmas");
+    passo(`${versaoDoLogin === "7.2.0" ? "0.31.0, ticket 05" : "0.31.3, ticket 01"}: login guardado pela Baileys ${versaoDoLogin} (credenciais de um aparelho falso, gravadas como a extensão grava) abre no pacote com a ${BAILEYS_DO_PACOTE}: conecta sozinho, sem formulário nem código de pareamento, e as credenciais ficam as mesmas`);
   }
 
   // 10. WA_TESTE_SOCKET fora da trava: o servidor não sobe.
