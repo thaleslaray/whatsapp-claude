@@ -4,7 +4,7 @@
 
 **Seu Claude lendo o seu WhatsApp e deixando as respostas prontas. Nada sai para outra pessoa sem o seu sim.**
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.32.0-blue)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.32.1-blue)](CHANGELOG.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](#pelo-plugin-do-claude-code-0320)
 [![Claude Desktop](https://img.shields.io/badge/Claude%20Desktop-extens%C3%A3o%20.mcpb-d97757)](#instalação-manual)
 [![Sistemas](https://img.shields.io/badge/sistemas-macOS%20e%20Windows-lightgrey)](#compatibilidade)
@@ -79,7 +79,12 @@ O plugin `whatsapp-pessoal` traz o servidor do WhatsApp, o gancho que libera as 
    /plugin install whatsapp-pessoal@whatsapp-claude
    ```
 
-   - Se a aba Code responder que o comando não está disponível, rode no Terminal, uma vez: `claude plugin install whatsapp-pessoal --marketplace thaleslaray/whatsapp-claude` (adiciona o marketplace e instala, no escopo de usuário; Claude Code 2.1.292 ou mais novo).
+   - Se a aba Code responder que o comando não está disponível, rode no Terminal (ou com `!` na frente, na própria aba Code), um de cada vez:
+
+     ```bash
+     claude plugin marketplace add thaleslaray/whatsapp-claude
+     claude plugin install whatsapp-pessoal@whatsapp-claude --scope user
+     ```
    - Com o marketplace adicionado, também dá para instalar pelos botões: **+** > **Add plugins** (ou **Plugins** > **Browse plugins**).
 3. **Ligue a atualização automática, uma vez.** Num marketplace que não é da Anthropic ela começa desligada. Digite `/plugin`, vá na aba **Marketplaces**, escolha `whatsapp-claude` e ligue a atualização automática. Se a aba Code não abrir esse painel, é o mesmo no Terminal: `claude` e, dentro dele, `/plugin`. A skill Primeiros passos também liga, com o seu sim (ela grava `"autoUpdate": true` na entrada `whatsapp-claude` do `~/.claude/settings.json`).
 4. Digite `/reload-plugins` ou abra uma sessão nova, e peça **"me ajuda a começar com o WhatsApp"**. A skill `whatsapp-pessoal:primeiros-passos` confere o que já está pronto e guia o resto, um passo por vez: o [pareamento](docs/recursos.md#parear) pelo código de 8 letras, os grupos, o envio e o robô.
@@ -100,13 +105,10 @@ claude plugin update whatsapp-pessoal@whatsapp-claude
 Abra o **Claude Desktop** na aba **Code** (ou o Claude Code no terminal), cole o texto abaixo e envie:
 
 ```text
-Instale o WhatsApp + Claude seguindo o guia
-https://raw.githubusercontent.com/thaleslaray/whatsapp-claude/main/INSTALL.md
-Leia o guia inteiro antes de rodar qualquer comando, me diga o que vai fazer
-e pare para eu decidir antes de parear o WhatsApp.
+Instale o WhatsApp pessoal seguindo https://raw.githubusercontent.com/thaleslaray/whatsapp-claude/main/INSTALL.md
 ```
 
-O Claude instala o plugin (com o seu sim) e, se você quiser a extensão para a conversa comum, baixa o `whatsapp-pessoal.mcpb` e confere se o arquivo é o original. Ele não pareia por você: o código de pareamento é digitado no seu celular, por você.
+O Claude confere o Node, instala o plugin com os dois comandos acima (depois do seu sim) e diz como ativar. Se você quiser a extensão para a conversa comum, ele também baixa o `whatsapp-pessoal.mcpb` e confere se o arquivo é o original. Ele não pareia por você: o código de pareamento é digitado no seu celular, por você.
 
 ### Se você usava o comando antigo (migração)
 

@@ -200,7 +200,8 @@ describe("0.32.0: README, INSTALL e o manifest ensinam o plugin", () => {
     for (const trecho of [
       "/plugin marketplace add thaleslaray/whatsapp-claude",
       "/plugin install whatsapp-pessoal@whatsapp-claude",
-      "claude plugin install whatsapp-pessoal --marketplace thaleslaray/whatsapp-claude",
+      "claude plugin marketplace add thaleslaray/whatsapp-claude",
+      "claude plugin install whatsapp-pessoal@whatsapp-claude --scope user",
       "**Marketplaces**",
       "atualização automática",
       "Node 22 ou mais novo",

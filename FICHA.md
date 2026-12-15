@@ -1325,3 +1325,7 @@ Pedido do dono em 15/12/2026: "toda vez eu tenho que atualizar aqui o plugin e a
 - A migração no computador do dono: tirar a cópia `whatsapp`, a conexão e os dados continuando. Isso é a seção 17 do roteiro.
 - O nome `whatsapp` com o Claude Code de verdade. Ele é o nome da cópia real do dono e não foi usado no laboratório; está nos testes de unidade e no autoteste.
 - Que a extensão continua entregando a skill pelo MCP na aba Code: o `claude -p` não pede `skills/list`.
+
+## 0.32.1: guia de instalação no modelo da Cloudflare
+
+O INSTALL.md foi reescrito seguindo o guia de agentes da Cloudflare (developers.cloudflare.com/agent-setup/prompt.md), só com a parte do Claude: o agente roda os comandos, um aviso antes de começar, os passos curtos e a mensagem final. O README troca o comando de terminal de uma linha (`claude plugin install … --marketplace …`, nunca testado) pelos dois que funcionaram na instalação do dono em 15/12. O código da extensão é o mesmo da 0.32.0.

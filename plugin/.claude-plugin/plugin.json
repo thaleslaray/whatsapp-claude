@@ -1,7 +1,7 @@
 {
   "name": "whatsapp-pessoal",
   "displayName": "WhatsApp pessoal",
-  "version": "0.32.0",
+  "version": "0.32.1",
   "description": "O Claude lê o seu WhatsApp pessoal, deixa a resposta pronta e, onde você liberar, atende clientes e grupos. Nada sai para outra pessoa sem o seu sim ou liberação. Cliente não oficial.",
   "author": {
     "name": "Thales Laray",

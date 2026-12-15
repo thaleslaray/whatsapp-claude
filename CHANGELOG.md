@@ -2,6 +2,10 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.32.1 (15/12/2026)
+
+- Guia de instalação (INSTALL.md) reescrito no modelo do guia de agentes da Cloudflare, só para o Claude: curto, com o Claude rodando os comandos e a mensagem final de "instalado". O README passa a ensinar os dois comandos de terminal que foram testados (`claude plugin marketplace add thaleslaray/whatsapp-claude` e `claude plugin install whatsapp-pessoal@whatsapp-claude --scope user`), e o prompt de instalação vira uma linha só. A extensão não mudou.
+
 ## 0.32.0 (15/12/2026)
 
 - **O WhatsApp agora é um plugin do Claude Code.** Na aba Code do Claude Desktop, você adiciona o marketplace `thaleslaray/whatsapp-claude` e instala o plugin `whatsapp-pessoal`, sem comando de terminal. O plugin traz o WhatsApp, o formulário do seu sim e as skills. O README mostra como.
