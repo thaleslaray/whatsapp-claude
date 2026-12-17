@@ -2,6 +2,16 @@
 
 As versões anteriores à 0.20.0 estão nas [releases do GitHub](https://github.com/thaleslaray/whatsapp-claude/releases).
 
+## 0.32.2 (17/12/2026)
+
+- **Baileys 7.2.3**, a biblioteca que conecta ao WhatsApp. Não há falha de segurança nova. O login guardado continua valendo, sem parear de novo.
+- A conexão que morre sem avisar agora é percebida: antes, ela podia ficar "conectada" sem receber nada; agora cai e a extensão reconecta sozinha, como em qualquer queda.
+- Os recibos das mensagens que você manda pelo celular vão com o endereço certo. A falta deles pode explicar algumas quedas da conexão. A extensão continua sem marcar nada como lido e sem aparecer online.
+- Uma mensagem que você manda pelo celular para alguém da lista "nunca ler" agora é recusada antes mesmo de ser aberta, como as que essa pessoa manda.
+- Quando uma mensagem não chega, o celular é consultado uma vez só, e nunca pelas de mais de 14 dias, das conversas restritas ou das empresas atendidas pela Meta. A mensagem de uma empresa dessas chega só como aviso: não é guardada nem conta como não lida.
+- A troca de número de alguém num grupo agora chega à extensão, que não usa essa informação: ela não muda quem é quem nem tira ninguém da lista "nunca ler".
+- Os outros recursos novos da 7.2.3 (reações e respostas em canais, reações a status, o Recado e o download de mídia por proxy) não são usados pela extensão.
+
 ## 0.32.1 (15/12/2026)
 
 - Guia de instalação (INSTALL.md) reescrito no modelo do guia de agentes da Cloudflare, só para o Claude: curto, com o Claude rodando os comandos e a mensagem final de "instalado". O README passa a ensinar os dois comandos de terminal que foram testados (`claude plugin marketplace add thaleslaray/whatsapp-claude` e `claude plugin install whatsapp-pessoal@whatsapp-claude --scope user`), e o prompt de instalação vira uma linha só. A extensão não mudou.

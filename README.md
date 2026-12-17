@@ -4,7 +4,7 @@
 
 **Seu Claude lendo o seu WhatsApp e deixando as respostas prontas. Nada sai para outra pessoa sem o seu sim.**
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.32.1-blue)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-0.32.2-blue)](CHANGELOG.md)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](#pelo-plugin-do-claude-code-0320)
 [![Claude Desktop](https://img.shields.io/badge/Claude%20Desktop-extens%C3%A3o%20.mcpb-d97757)](#instalação-manual)
 [![Sistemas](https://img.shields.io/badge/sistemas-macOS%20e%20Windows-lightgrey)](#compatibilidade)
@@ -45,7 +45,7 @@ Você pergunta "quem está esperando resposta minha?" e recebe a lista, com o qu
 - **Instala uma vez.** Pelo plugin do Claude Code, a versão nova chega sozinha, e as leituras não pedem permissão a cada uma.
 - **Um robô opcional no celular.** Ligado, ele responde a você na conversa com você mesmo, roda agendas, manda avisos e, só onde você liberar, atende clientes e grupos de pedidos.
 
-Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.31.3, a 7.2.2, que corrige uma falha de segurança crítica: uma ligação forjada podia trocar o número que o WhatsApp associa a um contato; a libsignal é a 7.0.1).
+Conecta como **aparelho vinculado**, pela biblioteca Baileys (desde a 0.32.2, a 7.2.3, que percebe e refaz a conexão que caiu sem avisar e conserta recibos e reenvios; a falha de segurança crítica da ligação forjada está corrigida desde a 0.31.3; a libsignal é a 7.0.1).
 
 ## Aviso de risco
 

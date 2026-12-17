@@ -1329,3 +1329,39 @@ Pedido do dono em 15/12/2026: "toda vez eu tenho que atualizar aqui o plugin e a
 ## 0.32.1: guia de instalação no modelo da Cloudflare
 
 O INSTALL.md foi reescrito seguindo o guia de agentes da Cloudflare (developers.cloudflare.com/agent-setup/prompt.md), só com a parte do Claude: o agente roda os comandos, um aviso antes de começar, os passos curtos e a mensagem final. O README troca o comando de terminal de uma linha (`claude plugin install … --marketplace …`, nunca testado) pelos dois que funcionaram na instalação do dono em 15/12. O código da extensão é o mesmo da 0.32.0.
+
+## 0.32.2: Baileys 7.2.3
+
+Pedido do dono em 17/12/2026: "qual a ultima versao do baileys?" e, sobre atualizar, "quero". A 7.2.3 saiu em 15/12, sem aviso de segurança, com consertos em recibos, reenvios, keep-alive e na primeira sincronização, e com recursos novos que a extensão não usa. A API pública não mudou. Spec `.scratch/robo-0.32.2/spec.md`; ticket `.scratch/robo-0.32.2/issues/01-baileys-7.2.3.md`; decisões em `docs/decisoes.md` ("0.32.2 — Baileys 7.2.3" e as delegadas do ticket 01).
+
+- **Baileys 7.2.3**, versão exata. Só ela mudou no lock: a libsignal 7.0.1, o baileys-core 0.6.1 e o protococktail ficaram.
+- **O código da extensão não mudou.** Cada item das notas foi conferido no código instalado, comparado com o da 7.2.2. Os que tocam a extensão ficaram presos em teste:
+  - **Recibos (#3140, #3143):** são de entrega e saem pela Baileys. A extensão continua sem marcar como lida e sem aparecer online.
+  - **`shouldIgnoreJid` (#3145):** a sua mensagem mandada pelo celular agora é filtrada pelo destinatário. Com isso, a lista "nunca ler" a recusa antes de decifrar; até a 7.2.2, a extensão a decifrava e só depois deixava de guardar. A conversa com você mesmo continua passando.
+  - **Reenvios (#3142, #3156, #3124):** o celular é consultado uma vez só. O aviso de empresa hospedada (`hosted`) não é guardado, como o `sender_drop`. A mensagem que o celular manda de volta chega sempre com o `requestId` e continua ignorada (A3). Na 7.2.2, com os eventos em espera, ela perdia o `requestId` e às vezes era guardada sem querer. O `getMessage` atende cada pedido de reenvio, não só o primeiro.
+  - **Keep-alive (#3146):** a conexão morta fecha com 408, e a extensão reconecta sem limite e sem apagar nada, como já fazia.
+  - **Troca de número em grupo (#3123):** o `modify` agora chega e continua de fora. Não vira evento, não grava associação e não mexe na lista "nunca ler".
+  - **Primeira sincronização (#3152, #3153):** um `chats.update` só com o temporizador ou a fixação não cria conversa nem muda as não lidas.
+- **Login guardado da 7.2.2:** `mcp/test/fixtures/credenciais-baileys-7.2.2.json`, de um aparelho FALSO gerado pela 7.2.2 antes da troca, com a exceção do gitleaks no `liberar.json`. A suíte e o autoteste provam que a sessão abre sem pareamento, como já provavam para a da 7.2.0 e a da 7.2.1.
+- **Textos:** CHANGELOG, README (selo e a frase da Baileys), `docs/roteiro-de-teste.md` (seção 18) e o README das fixtures.
+- **Versão:** 0.32.2 em `package.json`, lock, manifest, `plugin.json`, `versao.ts`, `manifest.test.ts`, `liberar.json` e o selo do README.
+- **Pacote:** `whatsapp-pessoal.mcpb` com 13.620.277 bytes (0.32.1: 13.617.097; mais 3.180). O `server/index.mjs` foi de 10.229.926 para 10.239.576 bytes; aberto, 37.656.153 bytes. A cópia em `plugin/server/` é igual à do pacote.
+
+**Testado:** `npm run check` (typecheck, 1600 testes, pacote e autoteste do pacote com 39 verificações). Novo: `v0322-baileys-723`, com 15 testes:
+- os recibos e o nunca lida;
+- o `shouldIgnoreJid` com a lista "nunca ler";
+- o buffer de eventos de verdade da 7.2.3 com a mensagem do celular;
+- o aviso `hosted`;
+- o `getMessage` repetido;
+- o `processMessage` de verdade da 7.2.3 com a troca de número, num grupo escolhido e com a lista "nunca ler";
+- o keep-alive, com oito quedas por 408;
+- o `chats.update` da primeira sincronização;
+- o login da 7.2.2.
+
+O teste do `requestId` falha se a extensão deixar de ignorá-lo. O teste da versão (`v0263-baileys`) prende a 7.2.3.
+
+**Não provado:**
+- A Baileys 7.2.3 com a sessão de verdade do dono: abrir sem parear de novo e a conexão que cai sem avisar e volta.
+- Os consertos internos da 7.2.3 (recibos com endereço, fila offline, roteamento de edge, fixadas, contagem de reenvios): só o uso real prova.
+- Se a recusa da sua mensagem para quem está na lista "nunca ler" antes de decifrar (o NACK) tem algum efeito no celular. A mensagem recebida de quem está na lista já era recusada assim desde o começo.
+- O roteiro da seção 18 de `docs/roteiro-de-teste.md`, depois de atualizar.

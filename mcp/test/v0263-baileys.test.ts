@@ -41,13 +41,15 @@ describe("versões instaladas", () => {
   // test/v0310-baileys-721.test.ts.
   // 0.31.3, ticket 01: a Baileys subiu para a 7.2.2 (a libsignal continua 7.0.1), que corrige o GHSA-gr39-hf76-ppfv; o resto
   // da 7.2.2 está em test/v0313-baileys-722.test.ts.
-  it("Baileys 7.2.2 exata no package.json e no lock, com a libsignal 7.0.1", () => {
+  // 0.32.2, ticket 01: a Baileys subiu para a 7.2.3 (a libsignal continua 7.0.1), sem aviso de segurança novo; o resto da
+  // 7.2.3 está em test/v0322-baileys-723.test.ts.
+  it("Baileys 7.2.3 exata no package.json e no lock, com a libsignal 7.0.1", () => {
     const pacote = JSON.parse(readFileSync(join(raiz, "package.json"), "utf8")) as { dependencies: Record<string, string> };
-    assert.equal(pacote.dependencies["@whiskeysockets/baileys"], "7.2.2");
+    assert.equal(pacote.dependencies["@whiskeysockets/baileys"], "7.2.3");
     const lock = JSON.parse(readFileSync(join(raiz, "package-lock.json"), "utf8")) as { packages: Record<string, { version: string }> };
-    assert.equal(lock.packages["node_modules/@whiskeysockets/baileys"]?.version, "7.2.2");
+    assert.equal(lock.packages["node_modules/@whiskeysockets/baileys"]?.version, "7.2.3");
     assert.equal(lock.packages["node_modules/libsignal"]?.version, "7.0.1");
-    assert.equal((require("@whiskeysockets/baileys/package.json") as { version: string }).version, "7.2.2");
+    assert.equal((require("@whiskeysockets/baileys/package.json") as { version: string }).version, "7.2.3");
     assert.equal((require("libsignal/package.json") as { version: string }).version, "7.0.1");
   });
 });

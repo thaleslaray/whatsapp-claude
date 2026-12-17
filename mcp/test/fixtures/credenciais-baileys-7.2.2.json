@@ -1,0 +1,64 @@
+{
+  "noiseKey": {
+    "private": {
+      "type": "Buffer",
+      "data": "AJBh9ffHYcTcWKuqyR3kaUScqQjeh+ti7a9dMRNTLUE="
+    },
+    "public": {
+      "type": "Buffer",
+      "data": "xCDq23Opj4FT9dzj7+9jYI245pmNHbRuNMO3RBwmMkM="
+    }
+  },
+  "pairingEphemeralKeyPair": {
+    "private": {
+      "type": "Buffer",
+      "data": "4AiNWOCjY3zUkiQIxJnjzS2zb9fZirucWj7POawnHUk="
+    },
+    "public": {
+      "type": "Buffer",
+      "data": "lmycD/WwF0aRx3sPP5nd4z1ezVgrUyAqb80NCPmYfUM="
+    }
+  },
+  "signedIdentityKey": {
+    "private": {
+      "type": "Buffer",
+      "data": "GLGBT63xXkMA50tsdU3iQP5k1c7sjsN/Ami8mWXsfHU="
+    },
+    "public": {
+      "type": "Buffer",
+      "data": "KZl6XF0cOwLeIIzzp7oYYv6ZGEJlz5zgPbh9eGjfYCk="
+    }
+  },
+  "signedPreKey": {
+    "keyPair": {
+      "private": {
+        "type": "Buffer",
+        "data": "WPaDA7ze/w9U+G2VS9+nbonEySmYe8mwRo2FoKa3tFQ="
+      },
+      "public": {
+        "type": "Buffer",
+        "data": "pob7Gv8u5MVON4PYP4EIFVT4AzctxP7Bp7TJOZ8SE1s="
+      }
+    },
+    "signature": {
+      "type": "Buffer",
+      "data": "C7ojB++R+uf9Ni3Vvz7mElNyQm191DmrfdZKaAbAbijJ2hako5UYW/nvGY+XiriLuwQDxtGXTqVOowj/qgBBBQ=="
+    },
+    "keyId": 1
+  },
+  "registrationId": 99,
+  "advSecretKey": "kKAqEXOu5/EGgha6afZMxKzIta+GTtCbOmdKX89O92U=",
+  "processedHistoryMessages": [],
+  "nextPreKeyId": 1,
+  "firstUnuploadedPreKeyId": 1,
+  "accountSyncCounter": 0,
+  "accountSettings": {
+    "unarchiveChats": false
+  },
+  "registered": false,
+  "me": {
+    "id": "5511900000000:1@s.whatsapp.net",
+    "name": "Autoteste"
+  },
+  "platform": "android"
+}
